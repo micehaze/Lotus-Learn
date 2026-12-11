@@ -103,6 +103,9 @@ export function validateVocabInput(input, { levels, topicsById, topicsBySlug, pa
 function blockingProblems(problems, lenient) {
   return lenient ? problems.filter((p) => p.startsWith('Word: ')) : problems;
 }
+// A card is incomplete when it has no word, no English meaning, or a word in another script.
+const isIncomplete = (value, problems) => !value.tamil || !value.english || problems.some((p) => p.startsWith('Word: '));
+const draftKey = () => `draft:${globalThis.crypto.randomUUID()}`;
 
 export function rowToVocab(r) {
   if (!r) return null;
@@ -185,9 +188,12 @@ export function createVocabularyService({ db, clock, meta }) {
   function create(input, { status = 'published', source = 'admin', reviewStatus = 'editor', extraValidation = {}, lang, lenient = false } = {}) {
     const L = lang || input.lang || 'ta';
     const { value, problems, warnings } = validate(input, L);
-    if (blockingProblems(problems, lenient).length) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (!lenient && problems.length) throw bad('Vocabulary entry is invalid', { problems, warnings });
     if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim(); // admin form: empty stays empty
-    const key = normKey(value.tamil, value.english, L);
+    // Admin (lenient): nothing is rejected. An incomplete card, or one in the wrong script, is kept as a Draft.
+    const incomplete = lenient && isIncomplete(value, problems);
+    if (incomplete && status === 'published') status = 'draft';
+    const key = incomplete ? draftKey() : normKey(value.tamil, value.english, L);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ?', key)) throw conflict('This word already exists in the library', { duplicate: true });
     const now = clock.now().toISOString();
     const r = db.run(`INSERT INTO vocabulary(lang, tamil, transliteration, pronunciation, english, alt_english, hindi, malayalam, part_of_speech, level, topic_id, register, dialect, examples, collocations, synonyms, antonyms, related, forms, status, source, review_status, validation, norm_key, concept_key, definition, telugu, kannada, homonyms, tamil_tr, created_at, updated_at)
@@ -207,16 +213,20 @@ export function createVocabularyService({ db, clock, meta }) {
     if (!cur) throw notFound('Word not found');
     const merged = { ...toInput(cur), ...input };
     const { value, problems, warnings } = validate(merged, cur.lang);
-    if (blockingProblems(problems, lenient).length) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (!lenient && problems.length) throw bad('Vocabulary entry is invalid', { problems, warnings });
     if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim();
-    const key = normKey(value.tamil, value.english, cur.lang);
+    // Admin (lenient): an incomplete card or one in the wrong script is saved as a Draft instead of being rejected.
+    const incomplete = lenient && isIncomplete(value, problems);
+    let status = input.status === 'draft' || input.status === 'published' ? input.status : cur.status;
+    if (incomplete && status === 'published') status = 'draft';
+    const key = incomplete ? (cur.norm_key.startsWith('draft:') ? cur.norm_key : draftKey()) : normKey(value.tamil, value.english, cur.lang);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ? AND id != ?', key, id)) throw conflict('Another entry already has this word and English translation', { duplicate: true });
     db.run(`UPDATE vocabulary SET tamil=?, transliteration=?, pronunciation=?, english=?, alt_english=?, hindi=?, malayalam=?, part_of_speech=?, level=?, topic_id=?, register=?, dialect=?, examples=?, collocations=?, synonyms=?, antonyms=?, related=?, forms=?, validation=?, norm_key=?, concept_key=?, definition=?, telugu=?, kannada=?, homonyms=?, tamil_tr=?, updated_at=? WHERE id=?`,
       value.tamil, value.transliteration, value.pronunciation, value.english, j(value.alt_english), value.hindi, value.malayalam,
       value.part_of_speech, value.level, value.topic_id, value.register, value.dialect, j(value.examples), j(value.collocations),
       j(value.synonyms), j(value.antonyms), j(value.related), j(value.forms), j({ ...(cur.validation || {}), warnings }), key, value.concept_key, value.definition, value.telugu, value.kannada, value.homonyms, value.tamil_tr, clock.now().toISOString(), id);
-    // Admin cards can be kept as drafts (not visible to learners) or published again.
-    if (input.status === 'draft' || input.status === 'published') db.run('UPDATE vocabulary SET status = ? WHERE id = ?', input.status, id);
+    // Drafts are not visible to learners; a card becomes published again once it is complete and saved.
+    db.run('UPDATE vocabulary SET status = ? WHERE id = ?', status, id);
     syncLegacySense(id);
     invalidate();
   }

@@ -57,7 +57,7 @@ export function create({ navigate }) {
       root.querySelector('[data-create]').addEventListener('submit', async (e) => {
         e.preventDefault();
         const f = e.target;
-        const words = [...box.querySelectorAll('fieldset')].map((fs) => fieldsToWord(Object.fromEntries([...fs.querySelectorAll('[name]')].map((i) => [i.name, i.value])))).filter((w) => w.tamil || w.english);
+        const words = [...box.querySelectorAll('fieldset')].map((fs) => fieldsToWord(Object.fromEntries([...fs.querySelectorAll('[name]')].map((i) => [i.name, i.value]))));
         try {
           const r = await api('/collections', { method: 'POST', body: { title: f.title.value, description: f.description.value, words } });
           toast('Collection saved.'); navigate(`/collections/${r.id}`, { replace: true });

@@ -54,7 +54,7 @@ export function validateCustomWord(input, lang = 'ta') {
   }
   const synonyms = (Array.isArray(input.synonyms) ? input.synonyms : String(input.synonyms || '').split(/[,;\n]/))
     .map((s) => String(s).trim()).filter(Boolean).slice(0, 10);
-  if (problems.length) throw bad('Word is invalid', { problems });
+  // Nothing typed is rejected: a card may be empty, or hold text in any script. The problems are only advice.
   return {
     tamil, english: english.slice(0, 200),
     transliteration: String(input.transliteration || '').trim().slice(0, 120) || transliterate(tamil),
@@ -153,7 +153,7 @@ export function createCollectionsService({ db, clock, meta, vocabulary }) {
     return db.tx(() => {
       assertCapacity(collectionId, 1);
       const ts = now();
-      const dup = db.get('SELECT id FROM collection_words WHERE collection_id = ? AND tamil = ? AND lower(english) = lower(?)', collectionId, w.tamil, w.english);
+      const dup = w.tamil && w.english ? db.get('SELECT id FROM collection_words WHERE collection_id = ? AND tamil = ? AND lower(english) = lower(?)', collectionId, w.tamil, w.english) : null;
       if (dup) throw conflict('This word is already in the collection', { duplicate: true, wordId: dup.id });
       const r = db.run(`INSERT INTO collection_words(collection_id, user_id, lang, vocabulary_id, word_key, tamil, transliteration, english, hindi, malayalam, part_of_speech, examples, collocations, synonyms, notes, source, source_ref, created_at, updated_at)
         VALUES (?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, collectionId, userId, col.lang, `m:${crypto.randomUUID()}`, w.tamil, w.transliteration, w.english, w.hindi, w.malayalam,

@@ -29,7 +29,7 @@ test('each language keeps its own level, collections and preferences; switching 
   const mlCol = (await c.post('/api/collections', { title: 'Malayalam 100' })).data.id;
   assert.equal((await c.post(`/api/collections/${mlCol}/words`, { vocabularyIds: [vid('ta', 'வீடு')] })).status, 400, 'Tamil words cannot enter a Malayalam collection');
   await c.post(`/api/collections/${mlCol}/words`, { vocabularyIds: [vid('ml', 'വീട്')] });
-  assert.equal((await c.post(`/api/collections/${mlCol}/words`, { tamil: 'தமிழ்', english: 'Tamil' })).status, 400, 'manual words are validated in the collection language');
+  assert.equal((await c.post(`/api/collections/${mlCol}/words`, { tamil: 'தமிழ்', english: 'Tamil' })).status, 200, 'a manual card accepts any script');
   await c.put('/api/profile/language', { lang: 'te' });
   await c.patch('/api/profile', { level: 'B1' });
   p = (await c.put('/api/profile/language', { lang: 'ta' })).data;

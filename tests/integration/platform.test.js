@@ -77,7 +77,8 @@ test('collections CRUD, manual words, validation, search and ownership', async (
   const w = await c.post(`/api/collections/${id}/words`, { tamil: 'பால்', english: 'milk', hindi: 'दूध', collocations: 'பால் குடி — drink milk', exampleTa: 'பூனை பால் குடிக்கிறது.', exampleEn: 'The cat drinks milk.' });
   assert.equal(w.status, 200);
   const bad = await c.post(`/api/collections/${id}/words`, { tamil: 'milk', english: 'milk' });
-  assert.equal(bad.status, 400); assert.ok(bad.data.details.problems[0].includes('Tamil'));
+  assert.equal(bad.status, 200, 'a learner card accepts any text in any script');
+  assert.equal((await c.del(`/api/collections/${id}/words/${bad.data.id}`)).status, 200);
   assert.equal((await c.post(`/api/collections/${id}/words`, { tamil: 'பால்', english: 'milk' })).status, 409, 'duplicate in same collection');
   const detail = (await c.get(`/api/collections/${id}`)).data;
   const milk = detail.words.find((x) => x.tamil === 'பால்');
@@ -251,9 +252,15 @@ test('admin vocabulary management, validation, duplicates and CSV import', async
   const loose = await admin.post('/api/admin/vocabulary', { tamil: 'கண்', english: '', part_of_speech: 'noun', level: 'A1' });
   assert.equal(loose.status, 200);
   assert.equal((await admin.del(`/api/admin/vocabulary/${loose.data.id}`)).status, 200);
-  // The Word must be written in the entry's own language: other scripts and Latin are refused.
-  assert.equal((await admin.post('/api/admin/vocabulary', { tamil: 'eye', english: 'eye', part_of_speech: 'noun' })).status, 400);
-  assert.equal((await admin.post('/api/admin/vocabulary', { lang: 'ml', tamil: 'అమ్మ', english: 'mother-te', part_of_speech: 'noun' })).status, 400);
+  // A Word in the wrong script (Latin here, Telugu in Malayalam) is not refused: it is kept as a Draft.
+  const latin = await admin.post('/api/admin/vocabulary', { tamil: 'eye', english: 'eye', part_of_speech: 'noun' });
+  assert.equal(latin.status, 200);
+  const teInMl = await admin.post('/api/admin/vocabulary', { lang: 'ml', tamil: 'అమ్మ', english: 'mother-te', part_of_speech: 'noun' });
+  assert.equal(teInMl.status, 200);
+  assert.equal((await admin.get(`/api/admin/vocabulary/${latin.data.id}`)).data.status, 'draft');
+  assert.equal((await admin.get(`/api/admin/vocabulary/${teInMl.data.id}`)).data.status, 'draft');
+  assert.equal((await admin.del(`/api/admin/vocabulary/${latin.data.id}`)).status, 200);
+  assert.equal((await admin.del(`/api/admin/vocabulary/${teInMl.data.id}`)).status, 200);
   assert.deepEqual((await admin.get('/api/admin/vocabulary/foreign')).data.items, []);
   assert.equal((await admin.post('/api/admin/vocabulary/foreign/remove')).data.removed, 0);
   assert.equal((await admin.post(`/api/admin/vocabulary/${ok.data.id}/status`, { status: 'published', reviewStatus: 'native-reviewed' })).status, 200);
