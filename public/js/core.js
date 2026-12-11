@@ -73,7 +73,7 @@ export function win({ title, body, variant = '', corner, cornerBr = false, icon,
   const tag = `h${headingLevel}`;
   return h`<section class="win ${variant ? `win--${variant}` : ''} win-open ${cls}" ${corner ? raw(`data-corner="${esc(corner)}"`) : ''} ${cornerBr ? raw('data-corner-br') : ''} ${id ? raw(`id="${esc(id)}"`) : ''} aria-label="${title}">
     <header class="win__bar">${icon ? h`<img class="win__icon" src="${icon}" alt="">` : ''}<${raw(tag)} class="win__title">${title}</${raw(tag)}>
-      <span class="win__ctl" aria-hidden="${close ? 'false' : 'true'}">${close ? h`<button type="button" data-close aria-label="Close">×</button>` : h`<span>_</span><span>□</span><span>×</span>`}</span></header>
+      ${close ? h`<span class="win__ctl"><button type="button" data-close aria-label="Close">×</button></span>` : ''}</header>
     <div class="win__body">${body}</div>${foot ? h`<div class="win__foot">${foot}</div>` : ''}</section>`;
 }
 export function lotus(stage, size = '') {
