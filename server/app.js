@@ -78,7 +78,7 @@ export function createApp(overrides = {}, deps = {}) {
   // ------------------------------------------------------------ public
   R.get('/api/health', () => ({ ok: true, time: clock.now().toISOString() }));
   R.get('/api/meta', () => ({
-    ...meta.publicMeta(), languages: LANG_CODES.map((c) => ({ code: c, name: LANGUAGES[c].name, native: LANGUAGES[c].native })), partsOfSpeech: PARTS_OF_SPEECH, registers: REGISTERS, storyCategories: STORY_CATEGORIES, videoCategories: VIDEO_CATEGORIES,
+    ...meta.publicMeta(), languages: LANG_CODES.map((c) => ({ code: c, name: LANGUAGES[c].name, native: LANGUAGES[c].native })), registers: REGISTERS, storyCategories: STORY_CATEGORIES, videoCategories: VIDEO_CATEGORIES,
     limits: { sessionMaxWords: SESSION_MAX_WORDS, correctPerWord: CORRECT_PER_WORD, collectionWordLimit: meta.getSettings().collection_word_limit, storyMinSentences: 20, dailyTopicWords: [meta.getSettings().daily_topic_words_min, meta.getSettings().daily_topic_words_max] },
     dictionaryProviders: providers.status(),
     features: { externalDictionary: lookup.configured(), ai: ai.configured, youtubeDiscovery: youtube.configured, email: mailer.provider !== 'console' },
@@ -268,6 +268,10 @@ export function createApp(overrides = {}, deps = {}) {
   R.patch('/api/admin/topics/:id', (ctx) => { meta.updateTopic(id(ctx.params.id), ctx.body); vocabulary.invalidate(); return { ok: true }; }, A);
   R.del('/api/admin/topics/:id', (ctx) => { meta.deleteTopic(id(ctx.params.id)); vocabulary.invalidate(); return { ok: true }; }, A);
   R.post('/api/admin/levels', (ctx) => { meta.createLevel(ctx.body); return { ok: true }; }, A);
+  R.del('/api/admin/levels/:code', (ctx) => { meta.deleteLevel(String(ctx.params.code).toUpperCase()); vocabulary.invalidate(); return { ok: true }; }, A);
+  R.post('/api/admin/parts-of-speech', (ctx) => { meta.createPos(ctx.body); vocabulary.invalidate(); return { ok: true }; }, A);
+  R.patch('/api/admin/parts-of-speech/:code', (ctx) => { meta.updatePos(ctx.params.code, ctx.body); vocabulary.invalidate(); return { ok: true }; }, A);
+  R.del('/api/admin/parts-of-speech/:code', (ctx) => { meta.deletePos(ctx.params.code); vocabulary.invalidate(); return { ok: true }; }, A);
   R.patch('/api/admin/levels/:code', (ctx) => { meta.updateLevel(ctx.params.code, ctx.body); return { ok: true }; }, A);
   R.get('/api/admin/stories', (ctx) => library.listStories(null, { ...ctx.query, lang: langOf(ctx), status: ctx.query.status || 'published' }), A);
   R.get('/api/admin/stories/:id', (ctx) => library.getStory(id(ctx.params.id), null, { any: true }), A);

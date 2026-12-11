@@ -268,6 +268,23 @@ test('admin vocabulary management, validation, duplicates and CSV import', async
   await admin.patch('/api/admin/levels/A1', { name: 'Beginner' });
 });
 
+test('admin can add, rename and remove parts of speech and levels; words keep existing', async () => {
+  const admin = await adminClient();
+  assert.equal((await admin.post('/api/admin/parts-of-speech', { code: 'phrase', name: 'phrase' })).status, 200);
+  assert.ok((await admin.get('/api/meta')).data.partsOfSpeech.some((p) => p.code === 'phrase'));
+  const w = await admin.post('/api/admin/vocabulary', { tamil: 'சரி', english: 'okay', part_of_speech: 'phrase', level: 'A1' });
+  assert.equal(w.status, 200);
+  assert.equal((await admin.patch('/api/admin/parts-of-speech/phrase', { name: 'set phrase' })).status, 200);
+  assert.equal((await admin.get(`/api/admin/vocabulary/${w.data.id}`)).data.partOfSpeech, 'phrase');
+  assert.equal((await admin.del('/api/admin/parts-of-speech/phrase')).status, 200);
+  const after = (await admin.get(`/api/admin/vocabulary/${w.data.id}`)).data;
+  assert.equal(after.partOfSpeech, null); assert.equal(after.english, 'okay');
+  assert.equal((await admin.post('/api/admin/levels', { code: 'B9', name: 'Test' })).status, 200);
+  assert.equal((await admin.del('/api/admin/levels/B9')).status, 200);
+  assert.equal((await admin.del('/api/admin/levels/B9')).status, 404);
+  await admin.del(`/api/admin/vocabulary/${w.data.id}`);
+});
+
 test('AI jobs fail gracefully without a provider and can be retried', async () => {
   const admin = await adminClient();
   const j = (await admin.post('/api/admin/jobs', { type: 'vocabulary' })).data;

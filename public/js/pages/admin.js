@@ -70,7 +70,7 @@ export function vocabForm(v = {}) {
     <label class="field"><span>Other English meanings</span><input name="alt_english" value="${(v.altEnglish || []).join(', ')}"></label>
     <label class="field"><span>Hindi</span><input name="hindi" value="${v.hindi || ''}" lang="hi"></label>
     <label class="field"><span>Malayalam</span><input name="malayalam" value="${v.malayalam || ''}" lang="ml"></label>
-    <label class="field"><span>Part of speech</span><select name="part_of_speech">${opt(m.partsOfSpeech.map((p) => [p, p]), v.partOfSpeech)}</select></label>
+    <label class="field"><span>Part of speech</span><select name="part_of_speech"><option value="">— none —</option>${opt(m.partsOfSpeech.map((p) => [p.code, p.name]), v.partOfSpeech)}</select></label>
     <label class="field"><span>Level (optional)</span><select name="level"><option value="">— no level —</option>${opt(m.levels.map((l) => [l.code, l.code]), v.level)}</select></label>
     <label class="field"><span>Topic</span><select name="topic_id"><option value="">—</option>${opt(m.topics.map((t) => [t.id, t.name]), v.topicId)}</select></label>
     <label class="field"><span>Register</span><select name="register">${opt(m.registers.map((r) => [r, r]), v.register || 'common')}</select></label>

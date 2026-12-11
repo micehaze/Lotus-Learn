@@ -513,3 +513,22 @@ body[data-theme] .wcard:nth-child(2n)::before { background-image: var(--orn-b); 
 .inline-edit:hover { border-bottom-color: currentColor; }
 .inline-edit:focus { background: rgba(255, 255, 255, .6); border-bottom-color: currentColor; }
 .admin-examples .rel { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+
+/* Admin dictionary editor: every field in place, empty fields visible */
+.admin-bar { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+.ae-chips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.ae-anchor { position: relative; display: inline-block; }
+.ae-chip { cursor: pointer; }
+.ae-fields { display: grid; gap: 4px; }
+.ae-field { display: grid; grid-template-columns: minmax(160px, 240px) 1fr; gap: 10px; align-items: start; padding: 6px 0; border-bottom: 1px dotted currentColor; }
+.ae-label { font-weight: 700; }
+.ae-hint { font-weight: 400; font-size: .8rem; opacity: .7; }
+.ae-val { white-space: pre-wrap; min-height: 1.6em; padding: 2px 4px; }
+.ae-val:empty::before { content: attr(data-placeholder); font-style: italic; opacity: .55; }
+.ae-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 300px; max-height: 360px; overflow: auto; background: var(--paper, #fff); color: #222; border: 2px solid var(--line, #333); padding: 8px; box-shadow: 4px 4px 0 rgba(0,0,0,.15); }
+.ae-row2 { display: flex; gap: 4px; align-items: center; }
+.ae-opt { flex: 1; text-align: left; background: none; border: 0; padding: 4px 6px; cursor: pointer; font: inherit; color: inherit; }
+.ae-opt.is-on { font-weight: 700; text-decoration: underline; }
+.ae-ico { background: none; border: 0; cursor: pointer; font-size: .95rem; padding: 2px 4px; }
+.ae-add { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed currentColor; align-items: center; }
+.ae-add input, .ae-inp { flex: 1; font: inherit; padding: 3px 6px; min-width: 0; }

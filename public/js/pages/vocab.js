@@ -1,7 +1,8 @@
 import { h, raw, api, qs, state, win, ta, level, empty, saveToCollection, debounce, toast, errorsBox, langName, transliterate, confirmDialog, modal } from '../core.js';
 import { vocabForm, bindVocabForm } from './admin.js';
+import { adminEntryHtml, bindAdminEntryEditor } from './dictionary-admin.js';
 
-const posName = (p) => ({ postposition: 'postposition', idiom: 'idiom / proverb' }[p] || p);
+const posName = (p) => state.meta?.partsOfSpeech?.find((x) => x.code === p)?.name || ({ postposition: 'postposition', idiom: 'idiom / proverb' }[p] || p);
 const regLabel = (r) => ({ common: 'common (spoken & written)', spoken: 'spoken', formal: 'formal / written', literary: 'literary', colloquial: 'colloquial' }[r] || r);
 const strip = (s) => String(s || '').replace(/\[\[(.+?)\]\]/g, '$1');
 const mark = (s) => String(s || '').split(/\[\[(.+?)\]\]/).map((p, i) => (i % 2 ? h`<mark style="background:var(--salmon-pale)">${p}</mark>` : p));
@@ -69,7 +70,7 @@ export async function browse({ query, navigate }) {
     <div class="stack">
       ${win({ title: 'Find words', variant: 'salmon', body: h`<form class="filters" data-filters>
         ${sel('Level', 'level', m.levels.map((l) => [l.code, `${l.code} · ${l.name}`]), query.level)}${sel('Topic', 'topic', m.topics.map((t) => [t.slug, t.name]), query.topic)}
-        ${sel('Part of speech', 'pos', m.partsOfSpeech.map((p) => [p, posName(p)]), query.pos)}${sel('Register', 'register', m.registers.map((r) => [r, regLabel(r)]), query.register)}
+        ${sel('Part of speech', 'pos', m.partsOfSpeech.map((p) => [p.code, p.name]), query.pos)}${sel('Register', 'register', m.registers.map((r) => [r, regLabel(r)]), query.register)}
         <label class="field"><span>Search</span><input type="search" name="q" value="${query.q || ''}" placeholder="${langName()}, English, transliteration"></label>
         <button class="btn btn--cyan" type="submit">Show words</button></form>` })}
       ${learnt.length ? win({ title: `Learnt words · ${learnt.length}`, variant: 'coral', corner: 'lotus', body: h`<p class="small muted">Words answered correctly 10 times on 3 different days. They stay in their collections too.</p><div class="cards">${learnt.map((w) => h`<div class="wcard">${ta(w.tamil)}<span class="en">${w.english}</span><span class="wcard__meta"><span class="small muted">${w.qualifyingDays.join(' · ')}</span><span class="small">${w.collections.map((c) => c.title).join(', ')}</span></span></div>`)}</div>` }) : ''}
@@ -119,10 +120,18 @@ function bindEnrich(root, id, { auto = true } = {}) {
 export async function wordDetail({ params, navigate }) {
   const e = await api(`/dictionary/entries/${params.id}`);
   const adm = state.user?.role === 'admin' ? await api(`/admin/vocabulary/${params.id}`).catch(() => null) : null;
+  const learnerWin = win({ title: `${LNAME[e.lang]} dictionary · ${e.english}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true,
+    body: h`<div data-entry-content>${senseEntry(e, { canEnrich: state.meta.features.externalDictionary })}</div>`,
+    foot: adm ? '' : h`<a class="btn btn--ghost" href="/dictionary">Back to dictionary</a><button class="btn btn--bloom" type="button" data-save="${e.id}">Save to collection</button>` });
+  if (!adm) return {
+    title: e.english, scene: 'fern',
+    html: h`<div style="max-width:900px;margin:0 auto">${learnerWin}</div>`,
+    mount(root) { bindSave(root); bindEnrich(root, e.id); },
+  };
   return {
     title: e.english, scene: 'fern',
-    html: h`<div style="max-width:900px;margin:0 auto">${adm ? adminBar(adm) : ''}${win({ title: `${LNAME[e.lang]} dictionary · ${e.english}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true, body: h`<div data-entry-content>${senseEntry(e, { canEnrich: state.meta.features.externalDictionary })}</div>`, foot: adm ? '' : h`<a class="btn btn--ghost" href="/dictionary">Back to dictionary</a><button class="btn btn--bloom" type="button" data-save="${e.id}">Save to collection</button>` })}</div>`,
-    mount(root) { bindSave(root); bindEnrich(root, e.id); if (adm) bindAdminEntry(root, adm, navigate); },
+    html: h`<div style="max-width:900px;margin:0 auto">${adminEntryHtml(adm)}<details class="public-view" style="margin-top:12px"><summary>Public view (read only)</summary>${learnerWin}</details></div>`,
+    mount(root) { bindSave(root); bindEnrich(root, e.id); bindAdminEntryEditor(root, adm, navigate); },
   };
 }
 
@@ -217,62 +226,6 @@ export async function entryList({ query, navigate }) {
 }
 
 /* ---- Admin-only editing (visible only when state.user.role === 'admin') ---- */
-
-// Admin panel on the entry page: level and tag (optional), Back, Save, Delete.
-function adminBar(v) {
-  const levels = state.meta?.levels || [];
-  const topics = state.meta?.topics || [];
-  return h`<form class="admin-caption" data-cap style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.85rem;margin-bottom:10px">
-    <span>Admin:</span>
-    <label>Level <select name="level"><option value="">— none —</option>${levels.map((l) => h`<option value="${l.code}" ${v.level === l.code ? raw('selected') : ''}>${l.code}</option>`)}</select></label>
-    <label>Tag <select name="topic_id"><option value="">— none —</option>${topics.map((t) => h`<option value="${t.id}" ${Number(v.topicId) === Number(t.id) ? raw('selected') : ''}>${t.name}</option>`)}</select></label>
-    <a class="btn btn--ghost btn--small" href="/dictionary">Back</a>
-    <button class="btn btn--small" type="button" data-admin-save>Save</button>
-    <button class="btn btn--danger btn--small" type="button" data-del-entry>Delete</button>
-  </form>`;
-}
-
-// Makes the Tamil word, the English gloss and the entry's own example sentences editable in place.
-function bindAdminEntry(root, v, navigate) {
-  const cap = root.querySelector('[data-cap]');
-  const head = root.querySelector('[data-entry-content] .entry-head');
-  const tEl = head?.querySelector('.ta');
-  const eEl = head?.querySelector('p strong');
-  for (const el of [tEl, eEl]) if (el) { el.contentEditable = 'true'; el.spellcheck = false; el.classList.add('inline-edit'); }
-
-  const rows = v.examples || [];
-  const box = document.createElement('section');
-  box.className = 'admin-examples';
-  box.innerHTML = String(h`<h3 class="label" style="margin:12px 0 6px">Example sentences · click to edit</h3>${rows.map((x) => h`<div class="rel"><span class="ta inline-edit" lang="${v.lang}" contenteditable="true" data-ex-ta>${x.ta || ''}</span><span class="inline-edit" contenteditable="true" data-ex-en>${x.en || ''}</span></div>`)}${rows.length ? '' : h`<p class="muted">No example sentences yet.</p>`}`);
-  head?.after(box);
-
-  root.querySelector('[data-admin-save]')?.addEventListener('click', async () => {
-    const tamil = (tEl?.textContent || '').trim();
-    const english = (eEl?.textContent || '').trim();
-    const tas = box.querySelectorAll('[data-ex-ta]');
-    const ens = box.querySelectorAll('[data-ex-en]');
-    const body = {
-      level: cap.level.value || null,
-      topic_id: cap.topic_id.value ? Number(cap.topic_id.value) : null,
-      examples: rows.map((x, i) => ({ ...x, ta: tas[i].textContent.trim(), en: ens[i].textContent.trim() })),
-    };
-    if (tEl) { body.tamil = tamil; if (tamil !== v.tamil) body.transliteration = ''; }
-    if (eEl) body.english = english;
-    try {
-      await api(`/admin/vocabulary/${v.id}`, { method: 'PATCH', body });
-      toast('Saved');
-      navigate(location.pathname + location.search);
-    } catch (x) { toast(x.message || 'Could not save', 'bad'); }
-  });
-
-  root.querySelector('[data-del-entry]')?.addEventListener('click', async () => {
-    const ok = await confirmDialog({ title: 'Delete word', text: `Delete "${v.english}" from the dictionary?`, confirmLabel: 'Delete' });
-    if (!ok) return;
-    await api(`/admin/vocabulary/${v.id}`, { method: 'DELETE' });
-    toast('Word deleted');
-    navigate('/dictionary');
-  });
-}
 
 // Opens the add/edit window. entry = null means "add new word".
 function openEditor(entry, { onDone } = {}) {

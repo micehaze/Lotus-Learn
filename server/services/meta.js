@@ -33,8 +33,11 @@ export function createMetaService({ db }) {
     if (!snap) {
       const levels = db.all('SELECT * FROM levels ORDER BY sort_order, code');
       const topics = db.all('SELECT * FROM topics ORDER BY sort_order, name');
+      const posList = db.all('SELECT * FROM parts_of_speech ORDER BY sort_order, code');
       snap = {
         levelsList: levels,
+        posList,
+        partsOfSpeech: new Set(posList.map((p) => p.code)),
         levels: new Set(levels.map((l) => l.code)),
         topics,
         topicsById: new Map(topics.map((t) => [t.id, t])),
@@ -82,6 +85,31 @@ export function createMetaService({ db }) {
       String(name ?? cur.name).trim().slice(0, 60) || cur.name, String(description ?? cur.description).slice(0, 400), Number(sort_order ?? cur.sort_order), code);
     invalidate();
   }
+  function deleteLevel(code) {
+    if (!db.get('SELECT code FROM levels WHERE code = ?', code)) throw notFound('Level not found');
+    db.run('UPDATE vocabulary SET level = NULL WHERE level = ?', code); // words keep existing, without a level
+    db.run('DELETE FROM levels WHERE code = ?', code);
+    invalidate();
+  }
+  // ---------------- parts of speech
+  function createPos({ code, name }) {
+    const c = String(code || '').toLowerCase().trim();
+    if (!/^[a-z][a-z -]{0,39}$/.test(c)) throw bad('Part of speech code must be letters (lowercase)');
+    if (db.get('SELECT code FROM parts_of_speech WHERE code = ?', c)) throw conflict('Part of speech already exists');
+    db.run('INSERT INTO parts_of_speech(code, name, sort_order) VALUES (?,?,?)', c, String(name || c).trim().slice(0, 60) || c, 99);
+    invalidate();
+  }
+  function updatePos(code, { name }) {
+    if (!db.get('SELECT code FROM parts_of_speech WHERE code = ?', code)) throw notFound('Part of speech not found');
+    db.run('UPDATE parts_of_speech SET name = ? WHERE code = ?', String(name || '').trim().slice(0, 60) || code, code);
+    invalidate();
+  }
+  function deletePos(code) {
+    if (!db.get('SELECT code FROM parts_of_speech WHERE code = ?', code)) throw notFound('Part of speech not found');
+    db.run('UPDATE vocabulary SET part_of_speech = NULL WHERE part_of_speech = ?', code);
+    db.run('DELETE FROM parts_of_speech WHERE code = ?', code);
+    invalidate();
+  }
   function createLevel({ code, name, description = '', sort_order = 99 }) {
     const c = String(code || '').toUpperCase().trim();
     if (!/^[A-Z0-9]{1,6}$/.test(c)) throw bad('Level code must be 1–6 letters/digits');
@@ -118,9 +146,10 @@ export function createMetaService({ db }) {
     const s = snapshot();
     return {
       levels: s.levelsList.map((l) => ({ code: l.code, name: l.name, description: l.description })),
+      partsOfSpeech: s.posList.map((p) => ({ code: p.code, name: p.name })),
       topics: s.topics.map((t) => ({ id: t.id, slug: t.slug, name: t.name, parentId: t.parent_id })),
     };
   }
 
-  return { snapshot, levelOrder, invalidate, getSettings, updateSettings, updateLevel, createLevel, createTopic, updateTopic, deleteTopic, publicMeta };
+  return { snapshot, levelOrder, invalidate, getSettings, updateSettings, updateLevel, createLevel, deleteLevel, createPos, updatePos, deletePos, createTopic, updateTopic, deleteTopic, publicMeta };
 }

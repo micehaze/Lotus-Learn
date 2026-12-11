@@ -36,7 +36,7 @@ function contextList(v, word, lang, problems, label) {
 }
 
 /** Validate & normalise a vocabulary payload for `lang`. Returns { value, problems, warnings }. */
-export function validateVocabInput(input, { levels, topicsById, topicsBySlug }, lang = 'ta') {
+export function validateVocabInput(input, { levels, topicsById, topicsBySlug, partsOfSpeech }, lang = 'ta') {
   const problems = [];
   const warnings = [];
   if (!isLang(lang)) problems.push(`Unknown language "${lang}"`);
@@ -46,7 +46,8 @@ export function validateVocabInput(input, { levels, topicsById, topicsBySlug }, 
   else { const p = validateNative(native, lang); if (p.length) problems.push(`Word: ${p.join(', ')}`); }
   if (!english) problems.push('English translation is required');
   const pos = String(input.part_of_speech || input.partOfSpeech || '').toLowerCase().trim();
-  if (!PARTS_OF_SPEECH.includes(pos)) problems.push(`Part of speech must be one of: ${PARTS_OF_SPEECH.join(', ')}`);
+  const posSet = partsOfSpeech || new Set(PARTS_OF_SPEECH);
+  if (!posSet.has(pos)) problems.push(`Part of speech must be one of: ${[...posSet].join(', ')}`);
   // Level is optional: an empty value is stored as NULL (no level).
   const level = String(input.level || '').toUpperCase().trim() || null;
   if (level && !levels.has(level)) problems.push(`Unknown level "${input.level || ''}"`);
@@ -81,7 +82,7 @@ export function validateVocabInput(input, { levels, topicsById, topicsBySlug }, 
       lang, tamil: native, transliteration: String(input.transliteration || '').trim() || transliterateAny(native),
       pronunciation: String(input.pronunciation || '').trim().slice(0, 120), english: english.slice(0, 200),
       alt_english: strList(input.alt_english ?? input.altEnglish), hindi: hindi.slice(0, 200), malayalam: malayalam.slice(0, 200),
-      part_of_speech: pos, level, topic_id: topicId, register, dialect: String(input.dialect || '').trim().slice(0, 200),
+      part_of_speech: pos || null, level, topic_id: topicId, register, dialect: String(input.dialect || '').trim().slice(0, 200),
       definition: String(input.definition || '').trim().slice(0, 1000), concept_key: input.concept_key || input.conceptKey || null,
       examples, collocations, synonyms, antonyms, related: strList(input.related), forms,
     },
@@ -169,6 +170,7 @@ export function createVocabularyService({ db, clock, meta }) {
     const L = lang || input.lang || 'ta';
     const { value, problems, warnings } = validate(input, L);
     if (problems.length && !lenient) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim(); // admin form: empty stays empty
     const key = normKey(value.tamil, value.english, L);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ?', key)) throw conflict('This word already exists in the library', { duplicate: true });
     const now = clock.now().toISOString();
@@ -190,6 +192,7 @@ export function createVocabularyService({ db, clock, meta }) {
     const merged = { ...toInput(cur), ...input };
     const { value, problems, warnings } = validate(merged, cur.lang);
     if (problems.length && !lenient) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim();
     const key = normKey(value.tamil, value.english, cur.lang);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ? AND id != ?', key, id)) throw conflict('Another entry already has this word and English translation', { duplicate: true });
     db.run(`UPDATE vocabulary SET tamil=?, transliteration=?, pronunciation=?, english=?, alt_english=?, hindi=?, malayalam=?, part_of_speech=?, level=?, topic_id=?, register=?, dialect=?, examples=?, collocations=?, synonyms=?, antonyms=?, related=?, forms=?, validation=?, norm_key=?, concept_key=?, definition=?, updated_at=? WHERE id=?`,
