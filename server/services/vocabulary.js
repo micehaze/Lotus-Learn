@@ -47,8 +47,9 @@ export function validateVocabInput(input, { levels, topicsById, topicsBySlug }, 
   if (!english) problems.push('English translation is required');
   const pos = String(input.part_of_speech || input.partOfSpeech || '').toLowerCase().trim();
   if (!PARTS_OF_SPEECH.includes(pos)) problems.push(`Part of speech must be one of: ${PARTS_OF_SPEECH.join(', ')}`);
-  const level = String(input.level || '').toUpperCase().trim();
-  if (!levels.has(level)) problems.push(`Unknown level "${input.level || ''}"`);
+  // Level is optional: an empty value is stored as NULL (no level).
+  const level = String(input.level || '').toUpperCase().trim() || null;
+  if (level && !levels.has(level)) problems.push(`Unknown level "${input.level || ''}"`);
   const register = String(input.register || 'common').toLowerCase().trim();
   if (!REGISTERS.includes(register)) problems.push(`Register must be one of: ${REGISTERS.join(', ')}`);
   let topicId = null;

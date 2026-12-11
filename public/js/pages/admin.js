@@ -2,8 +2,8 @@ import { h, raw, api, qs, state, win, level, toast, errorsBox, confirmDialog, mo
 
 const TABS = [['overview', 'Overview'], ['review', 'Review queue'], ['vocabulary', 'Vocabulary'], ['import', 'Import'], ['lists', 'Lists'], ['taxonomy', 'Topics & levels'], ['stories', 'Stories'], ['videos', 'Videos'], ['grammar', 'Grammar'], ['topics', 'Daily Topics'], ['jobs', 'Automation'], ['settings', 'Settings'], ['users', 'Users']];
 const status = (s) => h`<span class="status-${s}">${s}</span>`;
-const pairsToText = (arr) => (arr || []).map((c) => [c.ta, c.en, c.form].filter(Boolean).join(' | ')).join('\n');
-const textToPairs = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [ta, en = '', form] = l.split('|').map((x) => x.trim()); return form ? { ta, en, form } : { ta, en }; });
+export const pairsToText = (arr) => (arr || []).map((c) => [c.ta, c.en, c.form].filter(Boolean).join(' | ')).join('\n');
+export const textToPairs = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [ta, en = '', form] = l.split('|').map((x) => x.trim()); return form ? { ta, en, form } : { ta, en }; });
 
 export async function page({ params, query, navigate }) {
   const tab = params.tab || 'overview';
@@ -59,7 +59,7 @@ async function review() {
   };
 }
 
-function vocabForm(v = {}) {
+export function vocabForm(v = {}) {
   const m = state.meta;
   const opt = (arr, cur) => arr.map(([val, lab]) => h`<option value="${val}" ${String(val) === String(cur ?? '') ? raw('selected') : ''}>${lab}</option>`);
   return h`<form data-vf><div class="grid grid-2" style="gap:0 14px">
@@ -71,7 +71,7 @@ function vocabForm(v = {}) {
     <label class="field"><span>Hindi</span><input name="hindi" value="${v.hindi || ''}" lang="hi"></label>
     <label class="field"><span>Malayalam</span><input name="malayalam" value="${v.malayalam || ''}" lang="ml"></label>
     <label class="field"><span>Part of speech *</span><select name="part_of_speech">${opt(m.partsOfSpeech.map((p) => [p, p]), v.partOfSpeech)}</select></label>
-    <label class="field"><span>Level *</span><select name="level">${opt(m.levels.map((l) => [l.code, l.code]), v.level)}</select></label>
+    <label class="field"><span>Level (optional)</span><select name="level"><option value="">— no level —</option>${opt(m.levels.map((l) => [l.code, l.code]), v.level)}</select></label>
     <label class="field"><span>Topic</span><select name="topic_id"><option value="">—</option>${opt(m.topics.map((t) => [t.id, t.name]), v.topicId)}</select></label>
     <label class="field"><span>Register</span><select name="register">${opt(m.registers.map((r) => [r, r]), v.register || 'common')}</select></label>
     <label class="field"><span>Dialect / regional notes</span><input name="dialect" value="${v.dialect || ''}"></label>
@@ -83,12 +83,12 @@ function vocabForm(v = {}) {
     <div data-ai-out></div><div data-err></div>
     <div class="btn-row">${state.meta.features.ai ? h`<button class="btn btn--ghost" type="button" data-assist>AI: suggest translations & examples</button>` : ''}<button class="btn" type="submit">${v.id ? 'Save changes' : 'Create word'}</button></div></form>`;
 }
-function readVocabForm(f) {
+export function readVocabForm(f) {
   const d = Object.fromEntries(new FormData(f));
   let forms = {}; try { forms = JSON.parse(d.forms || '{}'); } catch { /* validated server-side */ }
   return { ...d, topic_id: d.topic_id ? Number(d.topic_id) : null, alt_english: d.alt_english, collocations: textToPairs(d.collocations), examples: textToPairs(d.examples), forms };
 }
-function bindVocabForm(el, onSave) {
+export function bindVocabForm(el, onSave) {
   const f = el.querySelector('[data-vf]');
   f.addEventListener('submit', async (e) => { e.preventDefault(); try { await onSave(readVocabForm(f)); } catch (x) { el.querySelector('[data-err]').innerHTML = String(errorsBox(x)); } });
   el.querySelector('[data-assist]')?.addEventListener('click', async (e) => {
