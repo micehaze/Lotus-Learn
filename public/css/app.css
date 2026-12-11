@@ -500,3 +500,10 @@ body[data-theme] .wcard:nth-child(2n)::before { background-image: var(--orn-b); 
 
 .daily-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; margin:16px 0; text-align:center; }
 .daily-calendar > * { min-width:0; padding:8px 2px; }
+
+/* Dictionary coverage: collapsed to a small tab in the top-right corner, opens on click */
+.coverage-corner { align-self: flex-end; width: min(380px, 100%); }
+.coverage-corner summary { cursor: pointer; display: inline-block; padding: 4px 10px; background: var(--paper); border: 2px solid var(--line); font-weight: 700; list-style: none; }
+.coverage-corner summary::-webkit-details-marker { display: none; }
+.coverage-corner[open] summary { background: var(--salmon-light); }
+.coverage-corner__body { margin-top: 8px; padding: 10px 12px; background: var(--paper); border: 2px solid var(--line); }

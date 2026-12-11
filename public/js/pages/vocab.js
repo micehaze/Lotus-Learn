@@ -134,11 +134,11 @@ export async function dictionary({ query, navigate }) {
   const dirLabel = { to_en: `${L} → English`, from_en: `English → ${L}`, auto: 'Detect automatically' };
   return {
     title: 'Dictionary', scene: 'fern',
-    html: h`<div class="page-head"><div><h1>${L} dictionary</h1><p>Search in ${L} script, romanised ${L} or English. Words typed in another supported script or in Hindi are matched by shared meaning.</p></div></div>
+    html: h`<div class="page-head"><div><h1>${L} dictionary</h1></div><a class="btn btn--bloom" href="/dictionary/list">List entries</a></div>
     <div class="stack" style="max-width:960px;margin:0 auto">
-      ${coverage ? win({ title: 'Dictionary coverage', body: h`<p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
+      ${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
         ${coverage.attestedForms?.[state.lang] ? h`<p class="small">${Number(coverage.attestedForms[state.lang]).toLocaleString()} ${L} word forms with Wikipedia excerpts.</p>` : ''}
-        <p class="small">${coverage.available ? 'Local dictionary connected.' : 'Local dictionary is unavailable. Start with START-LOTUS.cmd.'} ${coverage.ai ? `Local AI ready: ${coverage.model}.` : 'Start Ollama to generate examples.'}</p>` }) : ''}
+        <p class="small">${coverage.available ? 'Local dictionary connected.' : 'Local dictionary is unavailable. Start with START-LOTUS.cmd.'} ${coverage.ai ? `Local AI ready: ${coverage.model}.` : 'Start Ollama to generate examples.'}</p></div></details>` : ''}
       ${win({ title: 'Search', variant: 'salmon', corner: 'frangipani', body: h`<form data-dict class="filters" role="search" autocomplete="off">
         <label class="field" style="flex:3;position:relative"><span>Word or phrase</span><input type="search" name="q" value="${q}" placeholder="${direction === 'to_en' ? `${L} word or romanised spelling` : 'English word or phrase'}" aria-autocomplete="list" aria-controls="sugg">
           <ul id="sugg" class="win" role="listbox" hidden style="position:absolute;top:100%;left:0;right:0;z-index:5;list-style:none;margin:2px 0 0;padding:4px"></ul></label>
@@ -153,7 +153,7 @@ export async function dictionary({ query, navigate }) {
         ${first ? win({ title: `${first.english}`, cornerBr: true, body: h`<div data-entry-content>${senseEntry(first, { canEnrich: state.meta.features.externalDictionary })}</div>`, foot: h`<a class="btn btn--ghost btn--small" href="/dictionary/entry/${first.id}">Open full entry</a><button class="btn btn--small btn--bloom" data-save="${first.id}" type="button">Save to collection</button>` }) : ''}`
         : res.usage ? '' : win({ title: res.status === 'unavailable' ? 'Dictionary sources are busy' : 'No translation found', variant: 'coral', corner: 'coral', body: res.status === 'unavailable'
           ? h`<p>The dictionary could not finish this search. ${String(res.sourceError || 'Start Lotus Learn and its local dictionary service, then retry.').slice(0,260)}</p><button class="btn" type="button" data-retry>Try again</button>`
-          : h`<p>No translation was found for “${res.query}”. Check the spelling, try the other direction, or search a simpler form of the word.</p>${state.meta.features.externalDictionary ? '' : h`<p class="small muted">Tip: start the free local dictionary service (IndicTrans2 + Wiktionary + Wikidata) to cover rarer words — see local-dictionary/README.md.</p>`}` })) : win({ title: 'Tips', body: h`<ul class="list"><li>Use the direction menu or ⇄ to switch between ${L} → English and English → ${L}.</li><li>Small spelling mistakes are forgiven, and verb forms are recognised.</li><li>Phrases search collocations: try “come and eat”.</li><li>Each meaning is shown separately, with its own synonyms, opposites, collocations and examples.</li></ul>` })}
+          : h`<p>No translation was found for “${res.query}”. Check the spelling, try the other direction, or search a simpler form of the word.</p>${state.meta.features.externalDictionary ? '' : h`<p class="small muted">Tip: start the free local dictionary service (IndicTrans2 + Wiktionary + Wikidata) to cover rarer words — see local-dictionary/README.md.</p>`}` })) : ''}
     </div>`,
     mount(root) {
       bindSave(root);
@@ -184,6 +184,31 @@ export async function dictionary({ query, navigate }) {
         } catch (err) { out.innerHTML = String(errorsBox(err)); e.target.disabled = false; }
       });
       void toast;
+    },
+  };
+}
+
+/** "List entries": paginated list of every entry in the active language, with filters (level, topic, part of speech, register, text). */
+export async function entryList({ query, navigate }) {
+  const L = langName();
+  const page = Number(query.page) || 1;
+  const res = await api(`/vocabulary${qs({ level: query.level, topic: query.topic, pos: query.pos, register: query.register, q: query.q, page, pageSize: 50 })}`);
+  const m = state.meta;
+  const sel = (label, key, opts, cur) => h`<label class="field"><span>${label}</span><select name="${key}"><option value="">All</option>${opts.map(([v, l]) => h`<option value="${v}" ${v === cur ? raw('selected') : ''}>${l}</option>`)}</select></label>`;
+  const pos = ['noun', 'verb', 'adjective', 'adverb', 'pronoun', 'postposition', 'conjunction', 'interjection', 'particle', 'idiom'].map((p) => [p, posName(p)]);
+  const regs = ['common', 'spoken', 'formal', 'literary', 'colloquial'].map((r) => [r, regLabel(r)]);
+  const topics = (m.topics || []).map((t) => [String(t.slug), t.name]);
+  const levels = (m.levels || []).map((l) => [l.code, `${l.code} · ${l.name}`]);
+  const pager = h`<div class="btn-row" style="margin-top:12px">${res.page > 1 ? h`<a class="btn btn--small btn--ghost" href="/dictionary/list${qs({ ...query, page: res.page - 1 })}">Previous</a>` : ''}<span class="small muted">Page ${res.page} of ${res.pages}</span>${res.page < res.pages ? h`<a class="btn btn--small btn--ghost" href="/dictionary/list${qs({ ...query, page: res.page + 1 })}">Next</a>` : ''}</div>`;
+  return {
+    title: `${L} entries`, scene: 'fern',
+    html: h`<div class="page-head"><div><h1>${L} entries</h1><p>${res.total.toLocaleString()} entries</p></div><a class="btn btn--ghost" href="/dictionary">Back to dictionary</a></div>
+    <div class="stack" style="max-width:960px;margin:0 auto">
+      ${win({ title: 'Filter', variant: 'salmon', body: h`<form class="filters" data-list-filter><label class="field" style="flex:3"><span>Word or meaning</span><input type="search" name="q" value="${query.q || ''}"></label>${sel('Level', 'level', levels, query.level)}${sel('Topic (tag)', 'topic', topics, query.topic)}${sel('Part of speech', 'pos', pos, query.pos)}${sel('Register', 'register', regs, query.register)}<button class="btn btn--cyan" type="submit">Filter</button></form>` })}
+      ${win({ title: `Entries · page ${res.page} of ${res.pages}`, variant: 'green', corner: 'lotus', body: h`${res.items.length ? h`<ul class="list">${res.items.map((w) => h`<li class="spread"><a href="/dictionary/entry/${w.id}">${ta(w.tamil, { tr: false, lang: w.lang })} <span class="small">${w.transliteration}</span></a><span><strong>${w.english}</strong> <span class="small muted">${w.level} · ${posName(w.partOfSpeech)}${w.topic ? ` · ${w.topic}` : ''}</span></span></li>`)}</ul>` : h`<p class="muted">No entries match these filters.</p>`}${pager}` })}
+    </div>`,
+    mount(root) {
+      root.querySelector('[data-list-filter]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/dictionary/list${qs(Object.fromEntries(new FormData(e.target)))}`); });
     },
   };
 }
