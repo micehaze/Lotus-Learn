@@ -215,6 +215,8 @@ export function createVocabularyService({ db, clock, meta }) {
       value.tamil, value.transliteration, value.pronunciation, value.english, j(value.alt_english), value.hindi, value.malayalam,
       value.part_of_speech, value.level, value.topic_id, value.register, value.dialect, j(value.examples), j(value.collocations),
       j(value.synonyms), j(value.antonyms), j(value.related), j(value.forms), j({ ...(cur.validation || {}), warnings }), key, value.concept_key, value.definition, value.telugu, value.kannada, value.homonyms, value.tamil_tr, clock.now().toISOString(), id);
+    // Admin cards can be kept as drafts (not visible to learners) or published again.
+    if (input.status === 'draft' || input.status === 'published') db.run('UPDATE vocabulary SET status = ? WHERE id = ?', input.status, id);
     syncLegacySense(id);
     invalidate();
   }

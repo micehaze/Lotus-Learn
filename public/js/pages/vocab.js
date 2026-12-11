@@ -152,6 +152,8 @@ export async function dictionary({ query, navigate }) {
   // Admin only: simple entries of every language, shown the way a learner sees them.
   const isAdmin = state.user?.role === 'admin';
   const samples = isAdmin && !q ? await Promise.all(['ta', 'te', 'kn', 'ml'].map((l) => api(`/vocabulary${qs({ lang: l, pageSize: 30 })}`).catch(() => ({ items: [], total: 0 })))) : null;
+  // Admin only: drafts (unfinished cards and lexicon words without an English meaning), in every language.
+  const drafts = isAdmin && !q ? await Promise.all(['ta', 'te', 'kn', 'ml'].map((l) => api(`/admin/vocabulary${qs({ lang: l, status: 'draft', pageSize: 50 })}`).catch(() => ({ items: [], total: 0 })))) : null;
   const first = res?.results[0] ? await api(`/dictionary/entries/${res.results[0].id}`) : null;
   const coverage = await api('/dictionary/status').catch(() => null);
   const dirLabel = { to_en: `${L} → English`, from_en: `English → ${L}`, auto: 'Detect automatically' };
@@ -167,7 +169,7 @@ export async function dictionary({ query, navigate }) {
         <div class="dict-dir"><label class="field"><span>Direction</span><select name="direction">${Object.entries(dirLabel).map(([v, l]) => h`<option value="${v}" ${v === direction ? raw('selected') : ''}>${l}</option>`)}</select></label>
           <button class="btn btn--ghost btn--icon" type="button" data-swap aria-label="Swap direction" title="Swap direction">⇄</button></div>
         <button class="btn btn--cyan" type="submit">Search</button></form>` })}
-      ${samples ? h`<div class="stack simple-entries"><div class="btn-row"><button class="btn btn--small btn--danger" type="button" data-foreign>Remove words written in other languages</button></div>${['ta', 'te', 'kn', 'ml'].map((l, i) => win({ title: `${LNAME[l]} entries · ${samples[i].total}`, variant: 'green', body: h`<div class="simple-list">${samples[i].items.map(simpleEntryCard)}${samples[i].items.length ? '' : h`<p class="muted">No published entries yet.</p>`}</div>` }))}</div>` : ''}
+      ${samples ? h`<div class="stack simple-entries">${drafts ? win({ title: `Drafts · ${drafts.reduce((n, d) => n + d.total, 0)}`, variant: 'coral', body: h`<div class="simple-list">${drafts.flatMap((d) => d.items).map((x) => h`<div class="draft-card">${simpleEntryCard(x)}<span class="draft-tag">Draft</span></div>`)}${drafts.every((d) => !d.items.length) ? h`<p class="muted">No drafts.</p>` : ''}</div>` }) : ''}${['ta', 'te', 'kn', 'ml'].map((l, i) => win({ title: `${LNAME[l]} entries · ${samples[i].total}`, variant: 'green', body: h`<div class="simple-list">${samples[i].items.map(simpleEntryCard)}${samples[i].items.length ? '' : h`<p class="muted">No published entries yet.</p>`}</div>` }))}</div>` : ''}
       ${res?.analysis ? h`<p class="notice" role="status"><strong>${res.analysis.form} → ${res.analysis.lemma}</strong> · ${res.analysis.description}. ${res.analysis.gloss}</p>` : ''}
       ${res?.usage ? win({ title: 'Wikipedia usage', variant: 'green', body: h`<p class="ta" lang="${res.usage.lang}">${res.usage.excerpt}</p>
         <p class="small muted">English meaning unavailable. <a href="${res.usage.url}" target="_blank" rel="noopener">${res.usage.article}</a> · ${res.usage.license}</p>` }) : ''}
@@ -181,18 +183,6 @@ export async function dictionary({ query, navigate }) {
     mount(root) {
       bindSave(root);
       if (first) bindEnrich(root, first.id);
-      root.querySelector('[data-foreign]')?.addEventListener('click', async () => {
-        try {
-          const { items } = await api('/admin/vocabulary/foreign');
-          if (!items.length) { toast('No words in other languages'); return; }
-          const sample = items.slice(0, 8).map((r) => `${r.tamil} (${r.lang})`).join(', ');
-          const ok = await confirmDialog({ title: 'Remove words in other languages', text: `${items.length} words are written in another language's script and will be removed from that dictionary version. Examples: ${sample}`, confirmLabel: 'Remove' });
-          if (!ok) return;
-          const r = await api('/admin/vocabulary/foreign/remove', { method: 'POST' });
-          toast(`Removed ${r.removed}`);
-          navigate(location.pathname + location.search, { replace: true });
-        } catch (x) { toast(x.message || 'Could not remove', 'bad'); }
-      });
       root.querySelector('[data-retry]')?.addEventListener('click', () => navigate(location.pathname + location.search, { replace: true }));
       const f = root.querySelector('[data-dict]');
       const input = f.querySelector('input[name=q]');

@@ -183,7 +183,8 @@ function openPicker(kind, btn, draft, root) {
   render();
 }
 
-async function save(root, a, draft, navigate, isNew) {
+// Everything currently typed in the card, in the shape the API expects.
+function collect(root, a, draft) {
   const body = {};
   for (const f of fieldsFor(a.lang || state.lang)) {
     const el = root.querySelector(`[data-key="${f.key}"]`);
@@ -199,11 +200,30 @@ async function save(root, a, draft, navigate, isNew) {
   body.part_of_speech = draft.pos || '';
   body.level = draft.level || '';
   body.topic_id = draft.topic ? Number(draft.topic) : null;
+  return body;
+}
+
+function send(a, isNew, body) {
+  return api(isNew ? '/admin/vocabulary' : `/admin/vocabulary/${a.id}`, { method: isNew ? 'POST' : 'PATCH', body });
+}
+
+async function save(root, a, draft, navigate, isNew) {
   try {
-    await api(isNew ? '/admin/vocabulary' : `/admin/vocabulary/${a.id}`, { method: isNew ? 'POST' : 'PATCH', body });
+    await send(a, isNew, { ...collect(root, a, draft), status: 'published' });
     toast(isNew ? 'Word added' : 'Saved');
     navigate('/dictionary'); // same screen as the Back button
   } catch (x) { toast(x.message || 'Could not save', 'bad'); }
+}
+
+// Back with unsaved typing keeps the work: a new word is kept as a Draft, an existing word keeps its status.
+async function backKeepingWork(root, a, draft, navigate, isNew, initial) {
+  const body = collect(root, a, draft);
+  if (JSON.stringify(body) === initial || !(body.tamil || '').trim()) { navigate('/dictionary'); return; }
+  try {
+    await send(a, isNew, isNew ? { ...body, status: 'draft' } : body);
+    toast(isNew ? 'Kept as Draft' : 'Changes kept');
+    navigate('/dictionary');
+  } catch (x) { toast(x.message || 'Could not keep the changes', 'bad'); }
 }
 
 export function bindAdminEntryEditor(root, a, navigate, { isNew = false } = {}) {
@@ -218,6 +238,11 @@ export function bindAdminEntryEditor(root, a, navigate, { isNew = false } = {}) 
   });
   root.querySelectorAll('[data-chip]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openPicker(btn.dataset.chip, btn, draft, root); }));
   root.querySelector('[data-admin-save]')?.addEventListener('click', () => save(root, a, draft, navigate, isNew));
+  const initial = JSON.stringify(collect(root, a, draft));
+  root.querySelector('.admin-bar a[href="/dictionary"]')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    backKeepingWork(root, a, draft, navigate, isNew, initial);
+  });
   root.querySelector('[data-del-entry]')?.addEventListener('click', async () => {
     const ok = await confirmDialog({ title: 'Delete word', text: `Delete "${a.english}" from the dictionary?`, confirmLabel: 'Delete' });
     if (!ok) return;

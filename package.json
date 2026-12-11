@@ -26,6 +26,7 @@
     "start:web": "node --disable-warning=ExperimentalWarning server/index.js",
     "daily-topic:generate": "node --disable-warning=ExperimentalWarning server/scripts/daily-topic-generate.js",
     "test:daily-topic": "node --disable-warning=ExperimentalWarning --test tests/integration/daily-topic-automation.test.js",
-    "dict:remove-foreign": "node --disable-warning=ExperimentalWarning server/scripts/remove-foreign-words.js"
+    "dict:remove-foreign": "node --disable-warning=ExperimentalWarning server/scripts/remove-foreign-words.js",
+    "dict:import-lexicon": "node --disable-warning=ExperimentalWarning server/scripts/import-lexicon.js"
   }
 }
