@@ -6,24 +6,33 @@ import { pairsToText, textToPairs } from './admin.js';
 // Separator rule: two Tab presses start a new entry; a single Tab is a space inside one entry.
 // "english"-type lists store the first item as the English word and the rest as other meanings.
 const LANG_NAME = { ta: 'Tamil', te: 'Telugu', kn: 'Kannada', ml: 'Malayalam' };
-const FIELDS = [
-  { key: 'tamil', label: (a) => `Word (${LANG_NAME[a.lang] || 'Tamil'})`, script: 'native', get: (a) => a.tamil },
-  { key: 'transliteration', label: 'Transliteration', get: (a) => a.transliteration },
-  { key: 'pronunciation', label: 'Pronunciation guide', get: (a) => a.pronunciation },
-  { key: 'english', label: 'English', list: true, get: (a) => [a.english, ...(a.altEnglish || [])].filter(Boolean) },
-  { key: 'telugu', label: 'Telugu', list: true, script: 'te', get: (a) => a.telugu },
-  { key: 'kannada', label: 'Kannada', list: true, script: 'kn', get: (a) => a.kannada },
-  { key: 'malayalam', label: 'Malayalam', list: true, script: 'ml', get: (a) => a.malayalam },
-  { key: 'hindi', label: 'Hindi', list: true, script: 'hi', get: (a) => a.hindi },
-  { key: 'dialect', label: 'Dialect / regional notes', get: (a) => a.dialect },
-  { key: 'definition', label: 'Definition', get: (a) => a.definition },
-  { key: 'synonyms', label: 'Synonyms', list: true, script: 'native', get: (a) => a.synonyms },
-  { key: 'antonyms', label: 'Antonyms', list: true, script: 'native', get: (a) => a.antonyms },
-  { key: 'homonyms', label: 'Homonyms and Homophones', list: true, script: 'native', get: (a) => a.homonyms },
-  { key: 'collocations', label: 'Collocations', hint: 'one per line: Tamil with [[target]] | English | form', script: 'native', multi: true, get: (a) => pairsToText(a.collocations) },
-  { key: 'examples', label: 'Example sentences', hint: 'one per line: Tamil with [[target]] | English | form', script: 'native', multi: true, get: (a) => pairsToText(a.examples) },
-  { key: 'forms', label: 'Verb forms', hint: 'one per line: name: form', multi: true, get: (a) => Object.entries(a.forms || {}).map(([k, v]) => `${k}: ${v}`).join('\n') },
-];
+const WORD = { key: 'tamil', label: (a) => `Word (${LANG_NAME[a.lang] || 'Tamil'})`, script: 'native', get: (a) => a.tamil };
+// Translations: every card shows the three other languages of the four, never the word's own language.
+const TRANSLATIONS = {
+  ta: { key: 'tamil_tr', label: 'Tamil', script: 'ta', list: true, get: (a) => a.tamilTranslation },
+  te: { key: 'telugu', label: 'Telugu', script: 'te', list: true, get: (a) => a.telugu },
+  kn: { key: 'kannada', label: 'Kannada', script: 'kn', list: true, get: (a) => a.kannada },
+  ml: { key: 'malayalam', label: 'Malayalam', script: 'ml', list: true, get: (a) => a.malayalam },
+};
+const fieldsFor = (lang) => {
+  const own = lang || 'ta';
+  const others = ['ta', 'te', 'kn', 'ml'].filter((l) => l !== own).map((l) => TRANSLATIONS[l]);
+  return [
+    WORD,
+    { key: 'transliteration', label: 'Transliteration', get: (a) => a.transliteration },
+    { key: 'pronunciation', label: 'Pronunciation guide', get: (a) => a.pronunciation },
+    { key: 'english', label: 'English', list: true, get: (a) => [a.english, ...(a.altEnglish || [])].filter(Boolean) },
+    ...others,
+    { key: 'dialect', label: 'Dialect / regional notes', get: (a) => a.dialect },
+    { key: 'definition', label: 'Definition', get: (a) => a.definition },
+    { key: 'synonyms', label: 'Synonyms', list: true, script: 'native', get: (a) => a.synonyms },
+    { key: 'antonyms', label: 'Antonyms', list: true, script: 'native', get: (a) => a.antonyms },
+    { key: 'homonyms', label: 'Homonyms and Homophones', list: true, script: 'native', get: (a) => a.homonyms },
+    { key: 'collocations', label: 'Collocations', hint: 'one per line: Tamil with [[target]] | English | form', script: 'native', multi: true, get: (a) => pairsToText(a.collocations) },
+    { key: 'examples', label: 'Example sentences', hint: 'one per line: Tamil with [[target]] | English | form', script: 'native', multi: true, get: (a) => pairsToText(a.examples) },
+    { key: 'forms', label: 'Verb forms', hint: 'one per line: name: form', multi: true, get: (a) => Object.entries(a.forms || {}).map(([k, v]) => `${k}: ${v}`).join('\n') },
+  ];
+};
 
 const posName = (code) => (state.meta?.partsOfSpeech || []).find((p) => p.code === code)?.name;
 const tagOf = (id) => (state.meta?.topics || []).find((t) => String(t.id) === String(id));
@@ -64,7 +73,7 @@ export function adminEntryHtml(a, { isNew = false } = {}) {
   const L = labels({ pos: a.partOfSpeech || null, level: a.level || null, topic: a.topicId ?? null });
   return h`<div class="admin-bar"><a class="btn btn--ghost btn--small" href="/dictionary">Back</a><button class="btn btn--small" type="button" data-admin-save>Save</button>${isNew ? '' : h`<button class="btn btn--danger btn--small" type="button" data-del-entry>Delete</button>`}</div>
     ${win({ title: isNew ? 'New word' : `Edit entry · ${a.english || a.tamil}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true,
-      body: h`<div class="ae-chips">${chip('pos', L.pos)}${chip('level', L.level)}${chip('tag', L.tag)}</div><div class="ae-fields">${FIELDS.map((f) => field(f, a))}</div>` })}`;
+      body: h`<div class="ae-chips">${chip('pos', L.pos)}${chip('level', L.level)}${chip('tag', L.tag)}</div><div class="ae-fields">${fieldsFor(a.lang || state.lang).map((f) => field(f, a))}</div>` })}`;
 }
 
 function parseForms(t) {
@@ -176,7 +185,7 @@ function openPicker(kind, btn, draft, root) {
 
 async function save(root, a, draft, navigate, isNew) {
   const body = {};
-  for (const f of FIELDS) {
+  for (const f of fieldsFor(a.lang || state.lang)) {
     const el = root.querySelector(`[data-key="${f.key}"]`);
     if (!el) continue;
     const t = el.innerText.replace(/\u00a0/g, ' ').replace(/\r/g, '').trim();
