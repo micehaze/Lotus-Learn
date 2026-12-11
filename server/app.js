@@ -189,7 +189,7 @@ export function createApp(overrides = {}, deps = {}) {
 
   // ------------------------------------------------------------ grammar, notes, daily topic, live content
   R.get('/api/grammar/categories', (ctx) => grammar.categories(langOf(ctx)), U);
-  R.get('/api/grammar', (ctx) => grammar.list(langOf(ctx), { ...ctx.query, userId: ctx.user.id }), U);
+  R.get('/api/grammar', (ctx) => grammar.list(langOf(ctx), { ...ctx.query, status: 'published', userId: ctx.user.id }), U);
   R.get('/api/grammar/:id', (ctx) => grammar.get(id(ctx.params.id), { userId: ctx.user.id }), U);
   R.put('/api/grammar/:id/progress', (ctx) => grammar.setProgress(ctx.user.id, id(ctx.params.id), ctx.body), U);
   R.get('/api/notes/month', (ctx) => notes.month(ctx.user.id, langOf(ctx), ctx.query.ym), U);
@@ -292,12 +292,12 @@ export function createApp(overrides = {}, deps = {}) {
   R.post('/api/admin/videos', async (ctx) => ({ id: await library.addVideo(ctx.body, { lang: langOf(ctx), status: ctx.body.status === 'published' ? 'published' : 'pending' }) }), A);
   R.patch('/api/admin/videos/:id', (ctx) => { library.updateVideo(id(ctx.params.id), ctx.body); return { ok: true }; }, A);
   R.post('/api/admin/videos/:id/status', (ctx) => { if (!['published', 'pending', 'rejected'].includes(ctx.body.status)) throw bad('Invalid status'); library.setVideoStatus(id(ctx.params.id), ctx.body.status); if (ctx.body.status === 'published') events.publish('content', { type: 'video', id: id(ctx.params.id) }); return { ok: true }; }, A);
-  R.get('/api/admin/grammar', (ctx) => grammar.list(langOf(ctx), { ...ctx.query, status: ctx.query.status || 'published' }), A);
+  R.get('/api/admin/grammar', (ctx) => ({ ...grammar.list(langOf(ctx), { ...ctx.query, status: ctx.query.status || 'published' }), counts: grammar.statusCounts(langOf(ctx)) }), A);
   R.get('/api/admin/grammar/categories', (ctx) => grammar.leafCategories(langOf(ctx)), A);
   R.get('/api/admin/grammar/:id', (ctx) => grammar.get(id(ctx.params.id), { any: true }), A);
-  R.post('/api/admin/grammar', (ctx) => ({ id: grammar.create({ ...ctx.body, lang: langOf(ctx) }, { status: ctx.body.status === 'published' ? 'published' : 'pending', source: 'admin' }) }), A);
+  R.post('/api/admin/grammar', (ctx) => ({ id: grammar.create({ ...ctx.body, lang: langOf(ctx) }, { status: ['draft', 'published'].includes(ctx.body.status) ? ctx.body.status : 'pending', source: 'admin' }) }), A);
   R.patch('/api/admin/grammar/:id', (ctx) => { grammar.update(id(ctx.params.id), ctx.body); return { ok: true }; }, A);
-  R.post('/api/admin/grammar/:id/status', (ctx) => { if (!['published', 'pending', 'rejected'].includes(ctx.body.status)) throw bad('Invalid status'); grammar.setStatus(id(ctx.params.id), ctx.body.status, ctx.body.reviewStatus); if (ctx.body.status === 'published') events.publish('content', { type: 'grammar', id: id(ctx.params.id) }); return { ok: true }; }, A);
+  R.post('/api/admin/grammar/:id/status', (ctx) => { if (!['draft', 'published', 'pending', 'rejected'].includes(ctx.body.status)) throw bad('Invalid status'); grammar.setStatus(id(ctx.params.id), ctx.body.status, ctx.body.reviewStatus); if (ctx.body.status === 'published') events.publish('content', { type: 'grammar', id: id(ctx.params.id) }); return { ok: true }; }, A);
   R.del('/api/admin/grammar/:id', (ctx) => { grammar.remove(id(ctx.params.id)); return { ok: true }; }, A);
   R.get('/api/admin/daily-topics', (ctx) => dailyTopics.archive(langOf(ctx), ctx.query), A);
   R.get('/api/admin/daily-topic-automation', () => dailyTopics.status({admin:true}), A);

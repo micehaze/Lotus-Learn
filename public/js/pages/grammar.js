@@ -1,7 +1,7 @@
 import { h, raw, api, qs, state, win, ta, level, empty, toast, langName, transliterate } from '../core.js';
 
 export async function index({ query, navigate }) {
-  const [cats, list] = await Promise.all([api('/grammar/categories'), api(`/grammar${qs({ category: query.category, level: query.level, q: query.q, bookmarked: query.bookmarked, studied: query.studied })}`)]);
+  const [cats, list] = await Promise.all([api('/grammar/categories'), api(`/grammar${qs({ category: query.category, topic: query.topic, level: query.level, q: query.q, bookmarked: query.bookmarked, studied: query.studied })}`)]);
   const link = (o) => `/grammar${qs({ ...query, ...o })}`;
   return {
     title: 'Grammar', scene: 'fern',
@@ -14,6 +14,7 @@ export async function index({ query, navigate }) {
         ${win({ title: 'Find a lesson', variant: 'salmon', body: h`<form class="filters" data-f>
           <label class="field"><span>Search rules</span><input type="search" name="q" value="${query.q || ''}"></label>
           <label class="field"><span>Difficulty</span><select name="level"><option value="">All</option>${state.meta.levels.map((l) => h`<option ${l.code === query.level ? raw('selected') : ''}>${l.code}</option>`)}</select></label>
+          <label class="field"><span>Tag</span><select name="topic"><option value="">All</option>${(state.meta.topics || []).map((t) => h`<option value="${t.slug}" ${t.slug === query.topic ? raw('selected') : ''}>${t.name}</option>`)}</select></label>
           <label class="field"><span>Show</span><select name="studied"><option value="">All</option><option value="false" ${query.studied === 'false' ? raw('selected') : ''}>Not studied yet</option><option value="true" ${query.studied === 'true' ? raw('selected') : ''}>Studied</option></select></label>
           <label class="check"><input type="checkbox" name="bookmarked" value="true" ${query.bookmarked ? raw('checked') : ''}> Bookmarked</label>
           <input type="hidden" name="category" value="${query.category || ''}"><button class="btn btn--cyan" type="submit">Show</button></form>` })}
