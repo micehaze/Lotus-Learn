@@ -3,19 +3,23 @@
 import { h, api, state, toast, confirmDialog, win } from '../core.js';
 import { pairsToText, textToPairs } from './admin.js';
 
+// Separator rule: two Tab presses start a new entry; a single Tab is a space inside one entry.
+// "english"-type lists store the first item as the English word and the rest as other meanings.
+const LANG_NAME = { ta: 'Tamil', te: 'Telugu', kn: 'Kannada', ml: 'Malayalam' };
 const FIELDS = [
-  { key: 'tamil', label: 'Word', script: 'native', get: (a) => a.tamil },
+  { key: 'tamil', label: (a) => `Word (${LANG_NAME[a.lang] || 'Tamil'})`, script: 'native', get: (a) => a.tamil },
   { key: 'transliteration', label: 'Transliteration', get: (a) => a.transliteration },
   { key: 'pronunciation', label: 'Pronunciation guide', get: (a) => a.pronunciation },
-  { key: 'english', label: 'English', get: (a) => a.english },
-  { key: 'alt_english', label: 'Other English meanings', list: true, get: (a) => (a.altEnglish || []).join(', ') },
-  { key: 'hindi', label: 'Hindi', script: 'hi', get: (a) => a.hindi },
-  { key: 'malayalam', label: 'Malayalam', script: 'ml', get: (a) => a.malayalam },
+  { key: 'english', label: 'English', list: true, get: (a) => [a.english, ...(a.altEnglish || [])].filter(Boolean) },
+  { key: 'telugu', label: 'Telugu', list: true, script: 'te', get: (a) => a.telugu },
+  { key: 'kannada', label: 'Kannada', list: true, script: 'kn', get: (a) => a.kannada },
+  { key: 'malayalam', label: 'Malayalam', list: true, script: 'ml', get: (a) => a.malayalam },
+  { key: 'hindi', label: 'Hindi', list: true, script: 'hi', get: (a) => a.hindi },
   { key: 'dialect', label: 'Dialect / regional notes', get: (a) => a.dialect },
   { key: 'definition', label: 'Definition', get: (a) => a.definition },
-  { key: 'synonyms', label: 'Synonyms', script: 'native', list: true, get: (a) => (a.synonyms || []).join(', ') },
-  { key: 'antonyms', label: 'Antonyms', script: 'native', list: true, get: (a) => (a.antonyms || []).join(', ') },
-  { key: 'related', label: 'Related words', list: true, get: (a) => (a.related || []).join(', ') },
+  { key: 'synonyms', label: 'Synonyms', list: true, script: 'native', get: (a) => a.synonyms },
+  { key: 'antonyms', label: 'Antonyms', list: true, script: 'native', get: (a) => a.antonyms },
+  { key: 'homonyms', label: 'Homonyms and Homophones', list: true, script: 'native', get: (a) => a.homonyms },
   { key: 'collocations', label: 'Collocations', hint: 'one per line: Tamil with [[target]] | English | form', script: 'native', multi: true, get: (a) => pairsToText(a.collocations) },
   { key: 'examples', label: 'Example sentences', hint: 'one per line: Tamil with [[target]] | English | form', script: 'native', multi: true, get: (a) => pairsToText(a.examples) },
   { key: 'forms', label: 'Verb forms', hint: 'one per line: name: form', multi: true, get: (a) => Object.entries(a.forms || {}).map(([k, v]) => `${k}: ${v}`).join('\n') },
@@ -52,12 +56,14 @@ const PICK = {
 
 const chip = (kind, text) => h`<span class="ae-anchor"><button type="button" class="chip ae-chip" data-chip="${kind}">${text}</button></span>`;
 
-const field = (f, a) => h`<div class="ae-field"><span class="ae-label">${f.label}${f.hint ? h` <span class="ae-hint">(${f.hint})</span>` : ''}</span><div class="ae-val inline-edit" contenteditable="true" spellcheck="false" data-key="${f.key}" data-placeholder="— empty —" data-multi="${f.multi ? '1' : ''}" lang="${f.script === 'native' ? a.lang : (f.script || 'en')}">${f.get(a)}</div></div>`;
+const shown = (v) => (Array.isArray(v) ? v.join('\t\t') : (v ?? ''));
+const field = (f, a) => h`<div class="ae-field"><span class="ae-label">${typeof f.label === 'function' ? f.label(a) : f.label}${f.hint ? h` <span class="ae-hint">(${f.hint})</span>` : ''}</span><div class="ae-val inline-edit" contenteditable="true" spellcheck="false" data-key="${f.key}" data-placeholder="— empty —" data-multi="${f.multi ? '1' : ''}" lang="${f.script === 'native' ? (a.lang || 'ta') : (f.script || 'en')}">${shown(f.get(a))}</div></div>`;
+const itemsOf = (raw) => raw.replace(/\n+/g, ' ').split(/\t{2,}/).map((x) => x.replace(/\t/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
 
-export function adminEntryHtml(a) {
+export function adminEntryHtml(a, { isNew = false } = {}) {
   const L = labels({ pos: a.partOfSpeech || null, level: a.level || null, topic: a.topicId ?? null });
-  return h`<div class="admin-bar"><a class="btn btn--ghost btn--small" href="/dictionary">Back</a><button class="btn btn--small" type="button" data-admin-save>Save</button><button class="btn btn--danger btn--small" type="button" data-del-entry>Delete</button></div>
-    ${win({ title: `Edit entry · ${a.english || a.tamil}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true,
+  return h`<div class="admin-bar"><a class="btn btn--ghost btn--small" href="/dictionary">Back</a><button class="btn btn--small" type="button" data-admin-save>Save</button>${isNew ? '' : h`<button class="btn btn--danger btn--small" type="button" data-del-entry>Delete</button>`}</div>
+    ${win({ title: isNew ? 'New word' : `Edit entry · ${a.english || a.tamil}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true,
       body: h`<div class="ae-chips">${chip('pos', L.pos)}${chip('level', L.level)}${chip('tag', L.tag)}</div><div class="ae-fields">${FIELDS.map((f) => field(f, a))}</div>` })}`;
 }
 
@@ -168,36 +174,41 @@ function openPicker(kind, btn, draft, root) {
   render();
 }
 
-async function save(root, a, draft, navigate) {
+async function save(root, a, draft, navigate, isNew) {
   const body = {};
   for (const f of FIELDS) {
     const el = root.querySelector(`[data-key="${f.key}"]`);
     if (!el) continue;
-    const t = el.innerText.replace(/ /g, ' ').replace(/\r/g, '').trim();
-    if (f.multi && f.key === 'forms') body[f.key] = parseForms(t);
+    const t = el.innerText.replace(/\u00a0/g, ' ').replace(/\r/g, '').trim();
+    if (f.key === 'forms') body.forms = parseForms(t);
+    else if (f.key === 'english') { const items = itemsOf(t); body.english = items[0] || ''; body.alt_english = items.slice(1); }
+    else if (f.key === 'synonyms' || f.key === 'antonyms') body[f.key] = itemsOf(t);
+    else if (f.list) body[f.key] = itemsOf(t).join(', ');
     else if (f.multi) body[f.key] = textToPairs(t);
-    else if (f.list) body[f.key] = t.split('\n').map((s) => s.trim()).filter(Boolean).join(', ');
-    else body[f.key] = t.replace(/\s*\n\s*/g, ' ');
+    else body[f.key] = t.replace(/\s*\n\s*/g, ' ').replace(/\t/g, ' ');
   }
   body.part_of_speech = draft.pos || '';
   body.level = draft.level || '';
   body.topic_id = draft.topic ? Number(draft.topic) : null;
   try {
-    await api(`/admin/vocabulary/${a.id}`, { method: 'PATCH', body });
-    toast('Saved');
-    navigate(location.pathname + location.search);
+    const res = await api(isNew ? '/admin/vocabulary' : `/admin/vocabulary/${a.id}`, { method: isNew ? 'POST' : 'PATCH', body });
+    toast(isNew ? 'Word added' : 'Saved');
+    navigate(isNew ? `/dictionary/entry/${res.id}` : location.pathname + location.search);
   } catch (x) { toast(x.message || 'Could not save', 'bad'); }
 }
 
-export function bindAdminEntryEditor(root, a, navigate) {
+export function bindAdminEntryEditor(root, a, navigate, { isNew = false } = {}) {
   const draft = { pos: a.partOfSpeech || null, level: a.level || null, topic: a.topicId != null ? String(a.topicId) : null };
   root.querySelectorAll('.ae-val').forEach((el) => {
-    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && el.dataset.multi !== '1') e.preventDefault(); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && el.dataset.multi !== '1') e.preventDefault();
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '\t'); }
+    });
     el.addEventListener('input', () => { if (!el.textContent.trim() && el.innerHTML) el.innerHTML = ''; });
     el.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
   });
   root.querySelectorAll('[data-chip]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openPicker(btn.dataset.chip, btn, draft, root); }));
-  root.querySelector('[data-admin-save]')?.addEventListener('click', () => save(root, a, draft, navigate));
+  root.querySelector('[data-admin-save]')?.addEventListener('click', () => save(root, a, draft, navigate, isNew));
   root.querySelector('[data-del-entry]')?.addEventListener('click', async () => {
     const ok = await confirmDialog({ title: 'Delete word', text: `Delete "${a.english}" from the dictionary?`, confirmLabel: 'Delete' });
     if (!ok) return;

@@ -268,6 +268,17 @@ test('admin vocabulary management, validation, duplicates and CSV import', async
   await admin.patch('/api/admin/levels/A1', { name: 'Beginner' });
 });
 
+test('admin card stores Telugu, Kannada and homonyms; English meanings keep their list', async () => {
+  const admin = await adminClient();
+  const r = await admin.post('/api/admin/vocabulary', { tamil: 'தாத்தா', english: 'grandfather-test', alt_english: ['grandpa'], telugu: 'అమ్మ', kannada: 'ಅಮ್ಮ', homonyms: 'mother (cell)', transliteration: '', part_of_speech: '', level: '' });
+  assert.equal(r.status, 200);
+  const v = (await admin.get(`/api/admin/vocabulary/${r.data.id}`)).data;
+  assert.equal(v.telugu, 'అమ్మ'); assert.equal(v.kannada, 'ಅಮ್ಮ'); assert.equal(v.homonyms, 'mother (cell)');
+  assert.deepEqual(v.altEnglish, ['grandpa']); assert.equal(v.transliteration, '');
+  assert.equal((await admin.patch(`/api/admin/vocabulary/${r.data.id}`, { telugu: '', english: 'grandfather-test', alt_english: [] })).status, 200);
+  await admin.del(`/api/admin/vocabulary/${r.data.id}`);
+});
+
 test('admin can add, rename and remove parts of speech and levels; words keep existing', async () => {
   const admin = await adminClient();
   assert.equal((await admin.post('/api/admin/parts-of-speech', { code: 'phrase', name: 'phrase' })).status, 200);

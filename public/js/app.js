@@ -28,6 +28,7 @@ const ROUTES = [
   ['/vocabulary/word/:id', vocab.wordDetail, 'user'],
   ['/dictionary', vocab.dictionary, 'user'],
   ['/dictionary/list', vocab.entryList, 'user'],
+  ['/dictionary/new', vocab.newWord, 'user'],
   ['/dictionary/entry/:id', vocab.wordDetail, 'user'],
   ['/daily-topic', topic.today, 'user'],
   ['/daily-topic/archive', topic.archive, 'user'],

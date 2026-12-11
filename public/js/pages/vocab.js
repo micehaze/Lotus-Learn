@@ -1,5 +1,4 @@
-import { h, raw, api, qs, state, win, ta, level, empty, saveToCollection, debounce, toast, errorsBox, langName, transliterate, confirmDialog, modal } from '../core.js';
-import { vocabForm, bindVocabForm } from './admin.js';
+import { h, raw, api, qs, state, win, ta, level, empty, saveToCollection, debounce, toast, errorsBox, langName, transliterate } from '../core.js';
 import { adminEntryHtml, bindAdminEntryEditor } from './dictionary-admin.js';
 
 const posName = (p) => state.meta?.partsOfSpeech?.find((x) => x.code === p)?.name || ({ postposition: 'postposition', idiom: 'idiom / proverb' }[p] || p);
@@ -145,7 +144,7 @@ export async function dictionary({ query, navigate }) {
   const dirLabel = { to_en: `${L} → English`, from_en: `English → ${L}`, auto: 'Detect automatically' };
   return {
     title: 'Dictionary', scene: 'fern',
-    html: h`<div class="page-head"><div><h1>${L} dictionary</h1><div class="btn-row">${state.user?.role === 'admin' ? h`<button class="btn btn--ghost" type="button" data-add-entry>Edit</button>` : ''}<a class="btn btn--bloom" href="/dictionary/list">List entries</a></div></div>${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
+    html: h`<div class="page-head"><div><h1>${L} dictionary</h1><div class="btn-row">${state.user?.role === 'admin' ? h`<a class="btn btn--ghost" href="/dictionary/new">Edit</a>` : ''}<a class="btn btn--bloom" href="/dictionary/list">List entries</a></div></div>${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
         ${coverage.attestedForms?.[state.lang] ? h`<p class="small">${Number(coverage.attestedForms[state.lang]).toLocaleString()} ${L} word forms with Wikipedia excerpts.</p>` : ''}
         <p class="small">${coverage.available ? 'Local dictionary connected.' : 'Local dictionary is unavailable. Start with START-LOTUS.cmd.'} ${coverage.ai ? `Local AI ready: ${coverage.model}.` : 'Start Ollama to generate examples.'}</p></div></details>` : ''}</div>
     <div class="stack" style="max-width:960px;margin:0 auto">
@@ -167,7 +166,6 @@ export async function dictionary({ query, navigate }) {
     </div>`,
     mount(root) {
       bindSave(root);
-      root.querySelector('[data-add-entry]')?.addEventListener('click', () => openEditor(null, { onDone: () => navigate(location.pathname + location.search, { replace: true }) }));
       if (first) bindEnrich(root, first.id);
       root.querySelector('[data-retry]')?.addEventListener('click', () => navigate(location.pathname + location.search, { replace: true }));
       const f = root.querySelector('[data-dict]');
@@ -213,44 +211,24 @@ export async function entryList({ query, navigate }) {
   const pager = h`<div class="btn-row" style="margin-top:12px">${res.page > 1 ? h`<a class="btn btn--small btn--ghost" href="/dictionary/list${qs({ ...query, page: res.page - 1 })}">Previous</a>` : ''}<span class="small muted">Page ${res.page} of ${res.pages}</span>${res.page < res.pages ? h`<a class="btn btn--small btn--ghost" href="/dictionary/list${qs({ ...query, page: res.page + 1 })}">Next</a>` : ''}</div>`;
   return {
     title: `${L} entries`, scene: 'fern',
-    html: h`<div class="page-head"><div><h1>${L} entries</h1><p>${res.total.toLocaleString()} entries</p></div><div class="btn-row">${state.user?.role === 'admin' ? h`<button class="btn btn--ghost" type="button" data-add-entry>Edit</button>` : ''}<a class="btn btn--ghost" href="/dictionary">Back to dictionary</a></div></div>
+    html: h`<div class="page-head"><div><h1>${L} entries</h1><p>${res.total.toLocaleString()} entries</p></div><div class="btn-row">${state.user?.role === 'admin' ? h`<a class="btn btn--ghost" href="/dictionary/new">Edit</a>` : ''}<a class="btn btn--ghost" href="/dictionary">Back to dictionary</a></div></div>
     <div class="stack" style="max-width:960px;margin:0 auto">
       ${win({ title: 'Filter', variant: 'salmon', body: h`<form class="filters" data-list-filter><label class="field" style="flex:3"><span>Word or meaning</span><input type="search" name="q" value="${query.q || ''}"></label>${sel('Level', 'level', levels, query.level)}${sel('Topic (tag)', 'topic', topics, query.topic)}${sel('Part of speech', 'pos', pos, query.pos)}${sel('Register', 'register', regs, query.register)}<button class="btn btn--cyan" type="submit">Filter</button></form>` })}
       ${win({ title: `Entries · page ${res.page} of ${res.pages}`, variant: 'green', corner: 'lotus', body: h`${res.items.length ? h`<ul class="list">${res.items.map((w) => h`<li class="spread"><a href="/dictionary/entry/${w.id}">${ta(w.tamil, { tr: false, lang: w.lang })} <span class="small">${w.transliteration}</span></a><span><strong>${w.english}</strong> <span class="small muted">${w.level} · ${posName(w.partOfSpeech)}${w.topic ? ` · ${w.topic}` : ''}</span></span></li>`)}</ul>` : h`<p class="muted">No entries match these filters.</p>`}${pager}` })}
     </div>`,
     mount(root) {
       root.querySelector('[data-list-filter]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/dictionary/list${qs(Object.fromEntries(new FormData(e.target)))}`); });
-      root.querySelector('[data-add-entry]')?.addEventListener('click', () => openEditor(null, { onDone: () => navigate(location.pathname + location.search, { replace: true }) }));
     },
   };
 }
 
-/* ---- Admin-only editing (visible only when state.user.role === 'admin') ---- */
-
-// Opens the add/edit window. entry = null means "add new word".
-function openEditor(entry, { onDone } = {}) {
-  const isNew = !entry;
-  modal({
-    title: isNew ? 'Add word' : 'Edit word',
-    variant: 'salmon',
-    body: vocabForm(entry || {}),
-    foot: isNew ? '' : h`<button class="btn btn--danger" type="button" data-del-entry>Delete word</button>`,
-    onMount(el, close) {
-      bindVocabForm(el, async (body) => {
-        if (isNew) await api('/admin/vocabulary', { method: 'POST', body });
-        else await api(`/admin/vocabulary/${entry.id}`, { method: 'PATCH', body });
-        toast(isNew ? 'Word added' : 'Saved');
-        close();
-        onDone?.(false);
-      });
-      el.querySelector('[data-del-entry]')?.addEventListener('click', async () => {
-        const ok = await confirmDialog({ title: 'Delete word', text: `Delete "${entry.english}" from the dictionary?`, confirmLabel: 'Delete' });
-        if (!ok) return;
-        await api(`/admin/vocabulary/${entry.id}`, { method: 'DELETE' });
-        toast('Word deleted');
-        close();
-        onDone?.(true);
-      });
-    },
-  });
+// New word: the same full card as an entry, empty, saved as a new entry.
+export async function newWord({ navigate }) {
+  if (state.user?.role !== 'admin') return { title: 'Dictionary', scene: 'fern', html: h`<p class="notice">Only the administrator can add words.</p>` };
+  const a = { lang: state.lang, tamil: '', transliteration: '', pronunciation: '', english: '', altEnglish: [], hindi: '', malayalam: '', telugu: '', kannada: '', homonyms: '', dialect: '', definition: '', synonyms: [], antonyms: [], collocations: [], examples: [], forms: {}, partOfSpeech: null, level: null, topicId: null };
+  return {
+    title: 'New word', scene: 'fern',
+    html: h`<div style="max-width:900px;margin:0 auto">${adminEntryHtml(a, { isNew: true })}</div>`,
+    mount(root) { bindAdminEntryEditor(root, a, navigate, { isNew: true }); },
+  };
 }

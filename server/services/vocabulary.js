@@ -85,6 +85,8 @@ export function validateVocabInput(input, { levels, topicsById, topicsBySlug, pa
       part_of_speech: pos || null, level, topic_id: topicId, register, dialect: String(input.dialect || '').trim().slice(0, 200),
       definition: String(input.definition || '').trim().slice(0, 1000), concept_key: input.concept_key || input.conceptKey || null,
       examples, collocations, synonyms, antonyms, related: strList(input.related), forms,
+      telugu: String(input.telugu || '').trim().slice(0, 200), kannada: String(input.kannada || '').trim().slice(0, 200),
+      homonyms: String(input.homonyms || '').trim().slice(0, 1000),
     },
   };
 }
@@ -99,6 +101,7 @@ export function rowToVocab(r) {
     collocations: parseJSON(r.collocations, []), synonyms: parseJSON(r.synonyms, []), antonyms: parseJSON(r.antonyms, []),
     related: parseJSON(r.related, []), forms: parseJSON(r.forms, {}), status: r.status, source: r.source, reviewStatus: r.review_status,
     validation: parseJSON(r.validation, {}), createdAt: r.created_at, origin: r.origin || '',
+    telugu: r.telugu || '', kannada: r.kannada || '', homonyms: r.homonyms || '',
   };
 }
 
@@ -145,7 +148,7 @@ export function createVocabularyService({ db, clock, meta }) {
       db.run(`INSERT INTO word_senses(vocabulary_id, sense_no, gloss, definition, part_of_speech, register, source, review_status, created_at) VALUES (?,1,?,?,?,?,?,?,?)
         ON CONFLICT(vocabulary_id, sense_no) DO UPDATE SET gloss = excluded.gloss, definition = CASE WHEN excluded.definition != '' THEN excluded.definition ELSE word_senses.definition END,
         part_of_speech = excluded.part_of_speech, register = excluded.register, review_status = excluded.review_status`,
-        id, v.english, v.definition, v.partOfSpeech, v.register, 'legacy', v.reviewStatus, now);
+        id, v.english, v.definition, v.partOfSpeech || '', v.register, 'legacy', v.reviewStatus, now);
       const sid = db.get('SELECT id FROM word_senses WHERE vocabulary_id = ? AND sense_no = 1', id).id;
       for (const t of ['sense_relations', 'sense_collocations', 'sense_examples']) db.run(`DELETE FROM ${t} WHERE sense_id = ? AND source = 'legacy'`, sid);
       const rs = v.reviewStatus;
@@ -174,12 +177,12 @@ export function createVocabularyService({ db, clock, meta }) {
     const key = normKey(value.tamil, value.english, L);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ?', key)) throw conflict('This word already exists in the library', { duplicate: true });
     const now = clock.now().toISOString();
-    const r = db.run(`INSERT INTO vocabulary(lang, tamil, transliteration, pronunciation, english, alt_english, hindi, malayalam, part_of_speech, level, topic_id, register, dialect, examples, collocations, synonyms, antonyms, related, forms, status, source, review_status, validation, norm_key, concept_key, definition, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    const r = db.run(`INSERT INTO vocabulary(lang, tamil, transliteration, pronunciation, english, alt_english, hindi, malayalam, part_of_speech, level, topic_id, register, dialect, examples, collocations, synonyms, antonyms, related, forms, status, source, review_status, validation, norm_key, concept_key, definition, telugu, kannada, homonyms, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       L, value.tamil, value.transliteration, value.pronunciation, value.english, j(value.alt_english), value.hindi, value.malayalam,
       value.part_of_speech, value.level, value.topic_id, value.register, value.dialect, j(value.examples), j(value.collocations),
       j(value.synonyms), j(value.antonyms), j(value.related), j(value.forms), status, source, reviewStatus,
-      j({ warnings, ...extraValidation }), key, value.concept_key, value.definition, now, now);
+      j({ warnings, ...extraValidation }), key, value.concept_key, value.definition, value.telugu, value.kannada, value.homonyms, now, now);
     const id = Number(r.lastInsertRowid);
     syncLegacySense(id);
     invalidate();
@@ -195,10 +198,10 @@ export function createVocabularyService({ db, clock, meta }) {
     if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim();
     const key = normKey(value.tamil, value.english, cur.lang);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ? AND id != ?', key, id)) throw conflict('Another entry already has this word and English translation', { duplicate: true });
-    db.run(`UPDATE vocabulary SET tamil=?, transliteration=?, pronunciation=?, english=?, alt_english=?, hindi=?, malayalam=?, part_of_speech=?, level=?, topic_id=?, register=?, dialect=?, examples=?, collocations=?, synonyms=?, antonyms=?, related=?, forms=?, validation=?, norm_key=?, concept_key=?, definition=?, updated_at=? WHERE id=?`,
+    db.run(`UPDATE vocabulary SET tamil=?, transliteration=?, pronunciation=?, english=?, alt_english=?, hindi=?, malayalam=?, part_of_speech=?, level=?, topic_id=?, register=?, dialect=?, examples=?, collocations=?, synonyms=?, antonyms=?, related=?, forms=?, validation=?, norm_key=?, concept_key=?, definition=?, telugu=?, kannada=?, homonyms=?, updated_at=? WHERE id=?`,
       value.tamil, value.transliteration, value.pronunciation, value.english, j(value.alt_english), value.hindi, value.malayalam,
       value.part_of_speech, value.level, value.topic_id, value.register, value.dialect, j(value.examples), j(value.collocations),
-      j(value.synonyms), j(value.antonyms), j(value.related), j(value.forms), j({ ...(cur.validation || {}), warnings }), key, value.concept_key, value.definition, clock.now().toISOString(), id);
+      j(value.synonyms), j(value.antonyms), j(value.related), j(value.forms), j({ ...(cur.validation || {}), warnings }), key, value.concept_key, value.definition, value.telugu, value.kannada, value.homonyms, clock.now().toISOString(), id);
     syncLegacySense(id);
     invalidate();
   }
@@ -283,5 +286,6 @@ export function toInput(v) {
     hindi: v.hindi, malayalam: v.malayalam, part_of_speech: v.partOfSpeech, level: v.level, topic_id: v.topicId, register: v.register,
     dialect: v.dialect, definition: v.definition, concept_key: v.conceptKey, examples: v.examples, collocations: v.collocations,
     synonyms: v.synonyms, antonyms: v.antonyms, related: v.related, forms: v.forms,
+    telugu: v.telugu, kannada: v.kannada, homonyms: v.homonyms,
   };
 }
