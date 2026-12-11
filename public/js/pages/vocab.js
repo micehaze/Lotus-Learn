@@ -121,7 +121,7 @@ export async function wordDetail({ params, navigate }) {
   const adm = state.user?.role === 'admin' ? await api(`/admin/vocabulary/${params.id}`).catch(() => null) : null;
   return {
     title: e.english, scene: 'fern',
-    html: h`<div style="max-width:900px;margin:0 auto">${adm ? adminBar(adm) : ''}${win({ title: `${LNAME[e.lang]} dictionary · ${e.english}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true, body: h`<div data-entry-content>${senseEntry(e, { canEnrich: state.meta.features.externalDictionary })}</div>`, foot: h`<a class="btn btn--ghost" href="/dictionary">Back to dictionary</a><button class="btn btn--bloom" type="button" data-save="${e.id}">Save to collection</button>` })}</div>`,
+    html: h`<div style="max-width:900px;margin:0 auto">${adm ? adminBar(adm) : ''}${win({ title: `${LNAME[e.lang]} dictionary · ${e.english}`, variant: 'salmon', corner: 'hibiscus', cornerBr: true, body: h`<div data-entry-content>${senseEntry(e, { canEnrich: state.meta.features.externalDictionary })}</div>`, foot: adm ? '' : h`<a class="btn btn--ghost" href="/dictionary">Back to dictionary</a><button class="btn btn--bloom" type="button" data-save="${e.id}">Save to collection</button>` })}</div>`,
     mount(root) { bindSave(root); bindEnrich(root, e.id); if (adm) bindAdminEntry(root, adm, navigate); },
   };
 }
@@ -136,11 +136,10 @@ export async function dictionary({ query, navigate }) {
   const dirLabel = { to_en: `${L} → English`, from_en: `English → ${L}`, auto: 'Detect automatically' };
   return {
     title: 'Dictionary', scene: 'fern',
-    html: h`<div class="page-head"><div><h1>${L} dictionary</h1></div><div class="btn-row">${state.user?.role === 'admin' ? h`<button class="btn btn--ghost" type="button" data-add-entry>Edit</button>` : ''}<a class="btn btn--bloom" href="/dictionary/list">List entries</a></div></div>
-    <div class="stack" style="max-width:960px;margin:0 auto">
-      ${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
+    html: h`<div class="page-head"><div><h1>${L} dictionary</h1><div class="btn-row">${state.user?.role === 'admin' ? h`<button class="btn btn--ghost" type="button" data-add-entry>Edit</button>` : ''}<a class="btn btn--bloom" href="/dictionary/list">List entries</a></div></div>${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
         ${coverage.attestedForms?.[state.lang] ? h`<p class="small">${Number(coverage.attestedForms[state.lang]).toLocaleString()} ${L} word forms with Wikipedia excerpts.</p>` : ''}
-        <p class="small">${coverage.available ? 'Local dictionary connected.' : 'Local dictionary is unavailable. Start with START-LOTUS.cmd.'} ${coverage.ai ? `Local AI ready: ${coverage.model}.` : 'Start Ollama to generate examples.'}</p></div></details>` : ''}
+        <p class="small">${coverage.available ? 'Local dictionary connected.' : 'Local dictionary is unavailable. Start with START-LOTUS.cmd.'} ${coverage.ai ? `Local AI ready: ${coverage.model}.` : 'Start Ollama to generate examples.'}</p></div></details>` : ''}</div>
+    <div class="stack" style="max-width:960px;margin:0 auto">
       ${win({ title: 'Search', variant: 'salmon', corner: 'frangipani', body: h`<form data-dict class="filters" role="search" autocomplete="off">
         <label class="field" style="flex:3;position:relative"><span>Word or phrase</span><input type="search" name="q" value="${q}" placeholder="${direction === 'to_en' ? `${L} word or romanised spelling` : 'English word or phrase'}" aria-autocomplete="list" aria-controls="sugg">
           <ul id="sugg" class="win" role="listbox" hidden style="position:absolute;top:100%;left:0;right:0;z-index:5;list-style:none;margin:2px 0 0;padding:4px"></ul></label>
@@ -219,7 +218,7 @@ export async function entryList({ query, navigate }) {
 
 /* ---- Admin-only editing (visible only when state.user.role === 'admin') ---- */
 
-// Small caption under the word: level and tag (topic). Either can be left unset.
+// Admin panel on the entry page: level and tag (optional), Back, Save, Delete.
 function adminBar(v) {
   const levels = state.meta?.levels || [];
   const topics = state.meta?.topics || [];
@@ -227,21 +226,52 @@ function adminBar(v) {
     <span>Admin:</span>
     <label>Level <select name="level"><option value="">— none —</option>${levels.map((l) => h`<option value="${l.code}" ${v.level === l.code ? raw('selected') : ''}>${l.code}</option>`)}</select></label>
     <label>Tag <select name="topic_id"><option value="">— none —</option>${topics.map((t) => h`<option value="${t.id}" ${Number(v.topicId) === Number(t.id) ? raw('selected') : ''}>${t.name}</option>`)}</select></label>
-    <button class="btn btn--ghost" type="button" data-edit-entry>Edit</button>
+    <a class="btn btn--ghost btn--small" href="/dictionary">Back</a>
+    <button class="btn btn--small" type="button" data-admin-save>Save</button>
+    <button class="btn btn--danger btn--small" type="button" data-del-entry>Delete</button>
   </form>`;
 }
 
+// Makes the Tamil word, the English gloss and the entry's own example sentences editable in place.
 function bindAdminEntry(root, v, navigate) {
   const cap = root.querySelector('[data-cap]');
-  cap?.addEventListener('change', async () => {
+  const head = root.querySelector('[data-entry-content] .entry-head');
+  const tEl = head?.querySelector('.ta');
+  const eEl = head?.querySelector('p strong');
+  for (const el of [tEl, eEl]) if (el) { el.contentEditable = 'true'; el.spellcheck = false; el.classList.add('inline-edit'); }
+
+  const rows = v.examples || [];
+  const box = document.createElement('section');
+  box.className = 'admin-examples';
+  box.innerHTML = String(h`<h3 class="label" style="margin:12px 0 6px">Example sentences · click to edit</h3>${rows.map((x) => h`<div class="rel"><span class="ta inline-edit" lang="${v.lang}" contenteditable="true" data-ex-ta>${x.ta || ''}</span><span class="inline-edit" contenteditable="true" data-ex-en>${x.en || ''}</span></div>`)}${rows.length ? '' : h`<p class="muted">No example sentences yet.</p>`}`);
+  head?.after(box);
+
+  root.querySelector('[data-admin-save]')?.addEventListener('click', async () => {
+    const tamil = (tEl?.textContent || '').trim();
+    const english = (eEl?.textContent || '').trim();
+    const tas = box.querySelectorAll('[data-ex-ta]');
+    const ens = box.querySelectorAll('[data-ex-en]');
+    const body = {
+      level: cap.level.value || null,
+      topic_id: cap.topic_id.value ? Number(cap.topic_id.value) : null,
+      examples: rows.map((x, i) => ({ ...x, ta: tas[i].textContent.trim(), en: ens[i].textContent.trim() })),
+    };
+    if (tEl) { body.tamil = tamil; if (tamil !== v.tamil) body.transliteration = ''; }
+    if (eEl) body.english = english;
     try {
-      await api(`/admin/vocabulary/${v.id}`, { method: 'PATCH', body: { level: cap.level.value || null, topic_id: cap.topic_id.value ? Number(cap.topic_id.value) : null } });
+      await api(`/admin/vocabulary/${v.id}`, { method: 'PATCH', body });
       toast('Saved');
+      navigate(location.pathname + location.search);
     } catch (x) { toast(x.message || 'Could not save', 'bad'); }
   });
-  root.querySelector('[data-edit-entry]')?.addEventListener('click', () => openEditor(v, {
-    onDone: (deleted) => navigate(deleted ? '/dictionary' : location.pathname + location.search),
-  }));
+
+  root.querySelector('[data-del-entry]')?.addEventListener('click', async () => {
+    const ok = await confirmDialog({ title: 'Delete word', text: `Delete "${v.english}" from the dictionary?`, confirmLabel: 'Delete' });
+    if (!ok) return;
+    await api(`/admin/vocabulary/${v.id}`, { method: 'DELETE' });
+    toast('Word deleted');
+    navigate('/dictionary');
+  });
 }
 
 // Opens the add/edit window. entry = null means "add new word".

@@ -165,10 +165,10 @@ export function createVocabularyService({ db, clock, meta }) {
     return ids.length;
   }
 
-  function create(input, { status = 'published', source = 'admin', reviewStatus = 'editor', extraValidation = {}, lang } = {}) {
+  function create(input, { status = 'published', source = 'admin', reviewStatus = 'editor', extraValidation = {}, lang, lenient = false } = {}) {
     const L = lang || input.lang || 'ta';
     const { value, problems, warnings } = validate(input, L);
-    if (problems.length) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (problems.length && !lenient) throw bad('Vocabulary entry is invalid', { problems, warnings });
     const key = normKey(value.tamil, value.english, L);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ?', key)) throw conflict('This word already exists in the library', { duplicate: true });
     const now = clock.now().toISOString();
@@ -184,12 +184,12 @@ export function createVocabularyService({ db, clock, meta }) {
     return id;
   }
 
-  function update(id, input) {
+  function update(id, input, { lenient = false } = {}) {
     const cur = get(id, { any: true });
     if (!cur) throw notFound('Word not found');
     const merged = { ...toInput(cur), ...input };
     const { value, problems, warnings } = validate(merged, cur.lang);
-    if (problems.length) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (problems.length && !lenient) throw bad('Vocabulary entry is invalid', { problems, warnings });
     const key = normKey(value.tamil, value.english, cur.lang);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ? AND id != ?', key, id)) throw conflict('Another entry already has this word and English translation', { duplicate: true });
     db.run(`UPDATE vocabulary SET tamil=?, transliteration=?, pronunciation=?, english=?, alt_english=?, hindi=?, malayalam=?, part_of_speech=?, level=?, topic_id=?, register=?, dialect=?, examples=?, collocations=?, synonyms=?, antonyms=?, related=?, forms=?, validation=?, norm_key=?, concept_key=?, definition=?, updated_at=? WHERE id=?`,

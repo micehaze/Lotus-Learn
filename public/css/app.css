@@ -507,3 +507,9 @@ body[data-theme] .wcard:nth-child(2n)::before { background-image: var(--orn-b); 
 .coverage-corner summary::-webkit-details-marker { display: none; }
 .coverage-corner[open] summary { background: var(--salmon-light); }
 .coverage-corner__body { margin-top: 8px; padding: 10px 12px; background: var(--paper); border: 2px solid var(--line); }
+
+/* Admin inline editing on the dictionary entry page */
+.inline-edit { cursor: text; border-bottom: 2px dashed transparent; border-radius: 2px; outline: none; }
+.inline-edit:hover { border-bottom-color: currentColor; }
+.inline-edit:focus { background: rgba(255, 255, 255, .6); border-bottom-color: currentColor; }
+.admin-examples .rel { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
