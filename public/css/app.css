@@ -537,3 +537,10 @@ body[data-theme] .wcard:nth-child(2n)::before { background-image: var(--orn-b); 
 .simple-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .simple-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 2px solid var(--line, #333); background: var(--paper, #fff); color: inherit; text-decoration: none; }
 .simple-card:hover { background: var(--cyan-pale, #eef); }
+
+/* Admin "Add" windows for Reading and Videos */
+.modal--wide { width: min(1100px, 96vw); max-height: 92vh; overflow: auto; }
+.pair-editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair-editor textarea { width: 100%; min-height: 50vh; font-size: 1.05rem; }
+.field-inline { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 760px) { .pair-editor { grid-template-columns: 1fr; } }

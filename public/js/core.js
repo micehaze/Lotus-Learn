@@ -107,10 +107,10 @@ export function toast(msg, kind = 'ok') {
 }
 
 /** Opens a retro-window modal. Returns { el, close }. `onMount(el, close)` binds events. */
-export function modal({ title, body, foot, variant = 'salmon', corner = 'frangipani', onMount, onClose }) {
+export function modal({ title, body, foot, variant = 'salmon', corner = 'frangipani', onMount, onClose, wide = false }) {
   const back = document.createElement('div');
   back.className = 'modal-back';
-  back.innerHTML = String(h`<div class="modal" role="dialog" aria-modal="true">${win({ title, body, foot, variant, corner, close: true })}</div>`);
+  back.innerHTML = String(h`<div class="modal${wide ? ' modal--wide' : ''}" role="dialog" aria-modal="true">${win({ title, body, foot, variant, corner, close: true })}</div>`);
   const prev = document.activeElement;
   const close = () => { back.remove(); document.removeEventListener('keydown', onKey); prev?.focus?.(); onClose?.(); };
   const onKey = (e) => {

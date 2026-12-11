@@ -1,6 +1,7 @@
 import { h, raw, api, qs, state, win, ta, level, empty, toast, errorsBox, saveToCollection, transliterate, fmtDur, fmtDate, debounce, langName } from '../core.js';
 import { tokenize } from '/shared/tamil.js';
 import { NATIVE_RE } from '/shared/indic.js';
+import { openStoryForm, openVideoForm } from './library-admin.js';
 const hasTamil = (t) => NATIVE_RE.test(t);
 
 const CAT = (c) => String(c || '').replace(/-/g, ' ');
@@ -39,7 +40,7 @@ export async function reading({ query, navigate }) {
   const prompt = `Write three original short stories for a learner of ${langName()}. Use the original script. Each story should have at least 20 full sentences, with Latin transliteration and an English translation after each paragraph.`;
   return {
     title: 'Reading', scene: 'river',
-    html: h`<div class="page-head"><div><h1>${langName()} reading library</h1><p>${langName()} stories (20+ sentences each) with transliteration, translations and tap-to-look-up words.</p></div></div>
+    html: h`<div class="page-head"><div><h1>${langName()} reading library</h1><p>${langName()} stories (20+ sentences each) with transliteration, translations and tap-to-look-up words.</p></div>${state.user?.role === 'admin' ? h`<div class="btn-row"><button class="btn btn--bloom" type="button" data-add-story>Add</button></div>` : ''}</div>
     <div class="stack">
       ${libraryUpdate('Update Stories')}
       <details class="notice"><summary>Write a custom story with ChatGPT</summary>
@@ -60,6 +61,7 @@ export async function reading({ query, navigate }) {
     </div>`,
     mount(root) {
       root.querySelector('[data-f]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/reading${qs(Object.fromEntries(new FormData(e.target)))}`); });
+      root.querySelector('[data-add-story]')?.addEventListener('click', () => openStoryForm(() => navigate(location.pathname + location.search, { replace: true })));
       bindLibraryUpdate(root, {
         path: '/stories/update', lang, title: 'New stories', label: '3 stories added.', working: 'Preparing stories…',
         links: (s) => h`<li><a href="/reading/${s.id}"><strong>${s.titleEn}</strong></a>
@@ -168,7 +170,7 @@ export async function videos({ query, navigate }) {
   const lang = state.lang;
   return {
     title: 'Videos', scene: 'dusk',
-    html: h`<div class="page-head"><div><h1>${langName()} video library</h1><p>${langName()} videos, matched to your level, via official embeds and links.</p></div></div>
+    html: h`<div class="page-head"><div><h1>${langName()} video library</h1><p>${langName()} videos, matched to your level, via official embeds and links.</p></div>${state.user?.role === 'admin' ? h`<div class="btn-row"><button class="btn btn--bloom" type="button" data-add-video>Add</button></div>` : ''}</div>
     <div class="stack">
       ${libraryUpdate('Update Videos')}
       ${win({ title: 'Filter videos', variant: 'salmon', body: h`<form class="filters" data-f>
@@ -182,6 +184,7 @@ export async function videos({ query, navigate }) {
     </div>`,
     mount(root) {
       root.querySelector('[data-f]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/videos${qs(Object.fromEntries(new FormData(e.target)))}`); });
+      root.querySelector('[data-add-video]')?.addEventListener('click', () => openVideoForm(() => navigate(location.pathname + location.search, { replace: true })));
       bindLibraryUpdate(root, {
         path: '/videos/update', lang, title: 'Video picks', label: '3 links ready.', working: 'Finding video links…',
         links: (v) => h`<li><a href="/videos/${v.id}"><strong>${v.title}</strong></a>
