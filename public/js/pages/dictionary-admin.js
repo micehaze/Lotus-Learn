@@ -36,13 +36,13 @@ const fieldsFor = (lang) => {
 
 const posName = (code) => (state.meta?.partsOfSpeech || []).find((p) => p.code === code)?.name;
 const tagOf = (id) => (state.meta?.topics || []).find((t) => String(t.id) === String(id));
-const labels = (d) => ({
+export const labels = (d) => ({
   pos: posName(d.pos) || '— part of speech —',
   level: d.level || '— level —',
   tag: tagOf(d.topic) ? `#${tagOf(d.topic).slug}` : '— tag —',
 });
 
-const PICK = {
+export const PICK = {
   pos: {
     key: 'pos', title: 'part of speech', placeholder: 'New part of speech',
     items: () => (state.meta?.partsOfSpeech || []).map((p) => ({ val: p.code, label: p.name, edit: p.name })),
@@ -63,7 +63,7 @@ const PICK = {
   },
 };
 
-const chip = (kind, text) => h`<span class="ae-anchor"><button type="button" class="chip ae-chip" data-chip="${kind}">${text}</button></span>`;
+export const chip = (kind, text) => h`<span class="ae-anchor"><button type="button" class="chip ae-chip" data-chip="${kind}">${text}</button></span>`;
 
 const shown = (v) => (Array.isArray(v) ? v.join('\t\t') : (v ?? ''));
 const field = (f, a) => h`<div class="ae-field"><span class="ae-label">${typeof f.label === 'function' ? f.label(a) : f.label}${f.hint ? h` <span class="ae-hint">(${f.hint})</span>` : ''}</span><div class="ae-val inline-edit" contenteditable="true" spellcheck="false" data-key="${f.key}" data-placeholder="— empty —" data-multi="${f.multi ? '1' : ''}" lang="${f.script === 'native' ? (a.lang || 'ta') : (f.script || 'en')}">${shown(f.get(a))}</div></div>`;
@@ -90,9 +90,10 @@ function parseForms(t) {
 
 function updateChips(root, draft) {
   const L = labels(draft);
-  root.querySelector('[data-chip="pos"]').textContent = L.pos;
-  root.querySelector('[data-chip="level"]').textContent = L.level;
-  root.querySelector('[data-chip="tag"]').textContent = L.tag;
+  const set = (kind, text) => { const el = root.querySelector(`[data-chip="${kind}"]`); if (el) el.textContent = text; };
+  set('pos', L.pos);
+  set('level', L.level);
+  set('tag', L.tag);
 }
 
 let openPop = null;
@@ -100,7 +101,7 @@ function closePicker() { openPop?.remove(); openPop = null; document.removeEvent
 function onDocClick(e) { if (openPop && !openPop.contains(e.target) && !e.target.closest('[data-chip]')) closePicker(); }
 const reloadMeta = async () => { state.meta = await api('/meta'); };
 
-function openPicker(kind, btn, draft, root) {
+export function openPicker(kind, btn, draft, root) {
   const same = openPop && openPop.dataset.kind === kind;
   closePicker();
   if (same) return;
