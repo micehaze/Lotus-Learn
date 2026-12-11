@@ -200,9 +200,9 @@ async function save(root, a, draft, navigate, isNew) {
   body.level = draft.level || '';
   body.topic_id = draft.topic ? Number(draft.topic) : null;
   try {
-    const res = await api(isNew ? '/admin/vocabulary' : `/admin/vocabulary/${a.id}`, { method: isNew ? 'POST' : 'PATCH', body });
+    await api(isNew ? '/admin/vocabulary' : `/admin/vocabulary/${a.id}`, { method: isNew ? 'POST' : 'PATCH', body });
     toast(isNew ? 'Word added' : 'Saved');
-    navigate(isNew ? `/dictionary/entry/${res.id}` : location.pathname + location.search);
+    navigate('/dictionary'); // same screen as the Back button
   } catch (x) { toast(x.message || 'Could not save', 'bad'); }
 }
 

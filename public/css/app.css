@@ -532,3 +532,8 @@ body[data-theme] .wcard:nth-child(2n)::before { background-image: var(--orn-b); 
 .ae-ico { background: none; border: 0; cursor: pointer; font-size: .95rem; padding: 2px 4px; }
 .ae-add { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed currentColor; align-items: center; }
 .ae-add input, .ae-inp { flex: 1; font: inherit; padding: 3px 6px; min-width: 0; }
+
+/* Admin: simple entries under the dictionary search */
+.simple-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.simple-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 2px solid var(--line, #333); background: var(--paper, #fff); color: inherit; text-decoration: none; }
+.simple-card:hover { background: var(--cyan-pale, #eef); }

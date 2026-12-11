@@ -134,11 +134,24 @@ export async function wordDetail({ params, navigate }) {
   };
 }
 
+// Learner-style summary of one entry: word, transliteration, English, part of speech, level, tag.
+function simpleEntryCard(v) {
+  return h`<a class="simple-card" href="/dictionary/entry/${v.id}">
+    <span class="ta" lang="${v.lang}">${v.tamil}</span>
+    <span class="small muted">${v.transliteration}</span>
+    <strong>${[v.english, ...(v.altEnglish || [])].filter(Boolean).join(', ')}</strong>
+    <span class="small">${[posName(v.partOfSpeech), v.topicSlug ? `#${v.topicSlug}` : ''].filter(Boolean).join(' · ')} ${level(v.level)}</span>
+  </a>`;
+}
+
 export async function dictionary({ query, navigate }) {
   const q = query.q || '';
   const direction = ['to_en', 'from_en', 'auto'].includes(query.direction) ? query.direction : 'from_en';
   const L = langName();
   const res = q ? await api(`/dictionary/search${qs({ q, direction })}`) : null;
+  // Admin only: simple entries of every language, shown the way a learner sees them.
+  const isAdmin = state.user?.role === 'admin';
+  const samples = isAdmin && !q ? await Promise.all(['ta', 'te', 'kn', 'ml'].map((l) => api(`/vocabulary${qs({ lang: l, pageSize: 30 })}`).catch(() => ({ items: [], total: 0 })))) : null;
   const first = res?.results[0] ? await api(`/dictionary/entries/${res.results[0].id}`) : null;
   const coverage = await api('/dictionary/status').catch(() => null);
   const dirLabel = { to_en: `${L} → English`, from_en: `English → ${L}`, auto: 'Detect automatically' };
@@ -154,6 +167,7 @@ export async function dictionary({ query, navigate }) {
         <div class="dict-dir"><label class="field"><span>Direction</span><select name="direction">${Object.entries(dirLabel).map(([v, l]) => h`<option value="${v}" ${v === direction ? raw('selected') : ''}>${l}</option>`)}</select></label>
           <button class="btn btn--ghost btn--icon" type="button" data-swap aria-label="Swap direction" title="Swap direction">⇄</button></div>
         <button class="btn btn--cyan" type="submit">Search</button></form>` })}
+      ${samples ? h`<div class="stack simple-entries">${['ta', 'te', 'kn', 'ml'].map((l, i) => win({ title: `${LNAME[l]} entries · ${samples[i].total}`, variant: 'green', body: h`<div class="simple-list">${samples[i].items.map(simpleEntryCard)}${samples[i].items.length ? '' : h`<p class="muted">No published entries yet.</p>`}</div>` }))}</div>` : ''}
       ${res?.analysis ? h`<p class="notice" role="status"><strong>${res.analysis.form} → ${res.analysis.lemma}</strong> · ${res.analysis.description}. ${res.analysis.gloss}</p>` : ''}
       ${res?.usage ? win({ title: 'Wikipedia usage', variant: 'green', body: h`<p class="ta" lang="${res.usage.lang}">${res.usage.excerpt}</p>
         <p class="small muted">English meaning unavailable. <a href="${res.usage.url}" target="_blank" rel="noopener">${res.usage.article}</a> · ${res.usage.license}</p>` }) : ''}
