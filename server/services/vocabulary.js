@@ -9,6 +9,13 @@ export const VERB_FORMS = ['present1s', 'past1s', 'future1s', 'inf'];
 /** Duplicate guard. Includes the language so identical spellings in different languages never merge. */
 export const normKey = (native, english, lang = 'ta') => `${lang}|${normalizeText(native)}|${normalizeText(english)}`;
 
+/** Unicode blocks of the learning languages. A word in language L must not contain letters of another block. */
+const SCRIPT_BLOCKS = { ta: [0x0B80, 0x0BFF], te: [0x0C00, 0x0C7F], kn: [0x0C80, 0x0CFF], ml: [0x0D00, 0x0D7F], hi: [0x0900, 0x097F] };
+export function hasForeignScript(word, lang) {
+  const cps = [...String(word || '')].map((c) => c.codePointAt(0));
+  return Object.entries(SCRIPT_BLOCKS).some(([code, [a, b]]) => code !== lang && cps.some((c) => c >= a && c <= b));
+}
+
 const strList = (v, max = 20) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[;,\n]/) : [])
   .map((s) => String(s).trim()).filter(Boolean).slice(0, max);
 
@@ -92,6 +99,11 @@ export function validateVocabInput(input, { levels, topicsById, topicsBySlug, pa
   };
 }
 
+/** Admin saves skip every rule except the Word script: a word must be written in its own language. */
+function blockingProblems(problems, lenient) {
+  return lenient ? problems.filter((p) => p.startsWith('Word: ')) : problems;
+}
+
 export function rowToVocab(r) {
   if (!r) return null;
   return {
@@ -173,7 +185,7 @@ export function createVocabularyService({ db, clock, meta }) {
   function create(input, { status = 'published', source = 'admin', reviewStatus = 'editor', extraValidation = {}, lang, lenient = false } = {}) {
     const L = lang || input.lang || 'ta';
     const { value, problems, warnings } = validate(input, L);
-    if (problems.length && !lenient) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (blockingProblems(problems, lenient).length) throw bad('Vocabulary entry is invalid', { problems, warnings });
     if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim(); // admin form: empty stays empty
     const key = normKey(value.tamil, value.english, L);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ?', key)) throw conflict('This word already exists in the library', { duplicate: true });
@@ -195,7 +207,7 @@ export function createVocabularyService({ db, clock, meta }) {
     if (!cur) throw notFound('Word not found');
     const merged = { ...toInput(cur), ...input };
     const { value, problems, warnings } = validate(merged, cur.lang);
-    if (problems.length && !lenient) throw bad('Vocabulary entry is invalid', { problems, warnings });
+    if (blockingProblems(problems, lenient).length) throw bad('Vocabulary entry is invalid', { problems, warnings });
     if (lenient && 'transliteration' in input) value.transliteration = String(input.transliteration || '').trim();
     const key = normKey(value.tamil, value.english, cur.lang);
     if (db.get('SELECT id FROM vocabulary WHERE norm_key = ? AND id != ?', key, id)) throw conflict('Another entry already has this word and English translation', { duplicate: true });
@@ -272,7 +284,18 @@ export function createVocabularyService({ db, clock, meta }) {
     return { id: l.id, lang: l.lang, title: l.title, description: l.description, level: l.level, topic: l.topic_name, topicId: l.topic_id, status: l.status, words };
   }
 
-  return { forDictionary: (lang) => published(lang, true), published, invalidate, onInvalidate, validate, create, update, setStatus, remove, get, browse, daily, lists, listDetail, syncLegacySense, backfillSenses };
+  /** Words whose Word is written in another language's script (the entry's own script is the only one allowed). */
+  function foreignWords() {
+    return db.all('SELECT id, lang, tamil, english FROM vocabulary ORDER BY lang, id').filter((r) => hasForeignScript(r.tamil, r.lang));
+  }
+  function removeForeignWords() {
+    const ids = foreignWords().map((r) => r.id);
+    db.tx(() => { for (const id of ids) db.run('DELETE FROM vocabulary WHERE id = ?', id); });
+    invalidate();
+    return { removed: ids.length };
+  }
+
+  return { forDictionary: (lang) => published(lang, true), published, invalidate, onInvalidate, validate, create, update, setStatus, remove, get, browse, daily, lists, listDetail, syncLegacySense, backfillSenses, foreignWords, removeForeignWords };
 }
 
 export function strip(v) {

@@ -223,6 +223,8 @@ export function createApp(overrides = {}, deps = {}) {
   }), A);
   R.get('/api/admin/vocabulary', (ctx) => vocabulary.browse({ ...ctx.query, lang: langOf(ctx), status: ctx.query.status || 'published', pageSize: 50 }), A);
   R.post('/api/admin/vocabulary', (ctx) => ({ id: vocabulary.create(ctx.body, { lang: langOf(ctx), status: ctx.body.status === 'pending' ? 'pending' : 'published', source: 'admin', lenient: true }) }), A);
+  R.get('/api/admin/vocabulary/foreign', () => ({ items: vocabulary.foreignWords() }), A);
+  R.post('/api/admin/vocabulary/foreign/remove', () => vocabulary.removeForeignWords(), A);
   R.get('/api/admin/vocabulary/:id', (ctx) => vocabulary.get(id(ctx.params.id), { any: true }), A);
   R.patch('/api/admin/vocabulary/:id', (ctx) => { vocabulary.update(id(ctx.params.id), ctx.body, { lenient: true }); return { ok: true }; }, A);
   R.post('/api/admin/vocabulary/:id/status', (ctx) => {

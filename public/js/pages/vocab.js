@@ -1,4 +1,4 @@
-import { h, raw, api, qs, state, win, ta, level, empty, saveToCollection, debounce, toast, errorsBox, langName, transliterate } from '../core.js';
+import { h, raw, api, qs, state, win, ta, level, empty, saveToCollection, debounce, toast, errorsBox, langName, transliterate, confirmDialog } from '../core.js';
 import { adminEntryHtml, bindAdminEntryEditor } from './dictionary-admin.js';
 
 const posName = (p) => state.meta?.partsOfSpeech?.find((x) => x.code === p)?.name || ({ postposition: 'postposition', idiom: 'idiom / proverb' }[p] || p);
@@ -157,7 +157,7 @@ export async function dictionary({ query, navigate }) {
   const dirLabel = { to_en: `${L} → English`, from_en: `English → ${L}`, auto: 'Detect automatically' };
   return {
     title: 'Dictionary', scene: 'fern',
-    html: h`<div class="page-head"><div><h1>${L} dictionary</h1><div class="btn-row">${state.user?.role === 'admin' ? h`<a class="btn btn--ghost" href="/dictionary/new">Edit</a>` : ''}<a class="btn btn--bloom" href="/dictionary/list">List entries</a></div></div>${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} source entries`).join(' · ') || 'No imported dictionary data detected.'}</p>
+    html: h`<div class="page-head"><div><h1>${L} dictionary</h1><div class="btn-row">${state.user?.role === 'admin' ? h`<a class="btn btn--ghost" href="/dictionary/new">Edit</a>` : ''}<a class="btn btn--bloom" href="/dictionary/list">List entries</a></div></div>${coverage ? h`<details class="coverage-corner"><summary>Dictionary coverage</summary><div class="coverage-corner__body"><p class="small">${Object.entries(coverage.entries).map(([l,n]) => `${LNAME[l] || l}: ${Number(n).toLocaleString()} lexicon entries (search sources; library words are under List entries)`).join(' · ') || 'No imported dictionary data detected.'}</p>
         ${coverage.attestedForms?.[state.lang] ? h`<p class="small">${Number(coverage.attestedForms[state.lang]).toLocaleString()} ${L} word forms with Wikipedia excerpts.</p>` : ''}
         <p class="small">${coverage.available ? 'Local dictionary connected.' : 'Local dictionary is unavailable. Start with START-LOTUS.cmd.'} ${coverage.ai ? `Local AI ready: ${coverage.model}.` : 'Start Ollama to generate examples.'}</p></div></details>` : ''}</div>
     <div class="stack" style="max-width:960px;margin:0 auto">
@@ -167,7 +167,7 @@ export async function dictionary({ query, navigate }) {
         <div class="dict-dir"><label class="field"><span>Direction</span><select name="direction">${Object.entries(dirLabel).map(([v, l]) => h`<option value="${v}" ${v === direction ? raw('selected') : ''}>${l}</option>`)}</select></label>
           <button class="btn btn--ghost btn--icon" type="button" data-swap aria-label="Swap direction" title="Swap direction">⇄</button></div>
         <button class="btn btn--cyan" type="submit">Search</button></form>` })}
-      ${samples ? h`<div class="stack simple-entries">${['ta', 'te', 'kn', 'ml'].map((l, i) => win({ title: `${LNAME[l]} entries · ${samples[i].total}`, variant: 'green', body: h`<div class="simple-list">${samples[i].items.map(simpleEntryCard)}${samples[i].items.length ? '' : h`<p class="muted">No published entries yet.</p>`}</div>` }))}</div>` : ''}
+      ${samples ? h`<div class="stack simple-entries"><div class="btn-row"><button class="btn btn--small btn--danger" type="button" data-foreign>Remove words written in other languages</button></div>${['ta', 'te', 'kn', 'ml'].map((l, i) => win({ title: `${LNAME[l]} entries · ${samples[i].total}`, variant: 'green', body: h`<div class="simple-list">${samples[i].items.map(simpleEntryCard)}${samples[i].items.length ? '' : h`<p class="muted">No published entries yet.</p>`}</div>` }))}</div>` : ''}
       ${res?.analysis ? h`<p class="notice" role="status"><strong>${res.analysis.form} → ${res.analysis.lemma}</strong> · ${res.analysis.description}. ${res.analysis.gloss}</p>` : ''}
       ${res?.usage ? win({ title: 'Wikipedia usage', variant: 'green', body: h`<p class="ta" lang="${res.usage.lang}">${res.usage.excerpt}</p>
         <p class="small muted">English meaning unavailable. <a href="${res.usage.url}" target="_blank" rel="noopener">${res.usage.article}</a> · ${res.usage.license}</p>` }) : ''}
@@ -181,6 +181,18 @@ export async function dictionary({ query, navigate }) {
     mount(root) {
       bindSave(root);
       if (first) bindEnrich(root, first.id);
+      root.querySelector('[data-foreign]')?.addEventListener('click', async () => {
+        try {
+          const { items } = await api('/admin/vocabulary/foreign');
+          if (!items.length) { toast('No words in other languages'); return; }
+          const sample = items.slice(0, 8).map((r) => `${r.tamil} (${r.lang})`).join(', ');
+          const ok = await confirmDialog({ title: 'Remove words in other languages', text: `${items.length} words are written in another language's script and will be removed from that dictionary version. Examples: ${sample}`, confirmLabel: 'Remove' });
+          if (!ok) return;
+          const r = await api('/admin/vocabulary/foreign/remove', { method: 'POST' });
+          toast(`Removed ${r.removed}`);
+          navigate(location.pathname + location.search, { replace: true });
+        } catch (x) { toast(x.message || 'Could not remove', 'bad'); }
+      });
       root.querySelector('[data-retry]')?.addEventListener('click', () => navigate(location.pathname + location.search, { replace: true }));
       const f = root.querySelector('[data-dict]');
       const input = f.querySelector('input[name=q]');
