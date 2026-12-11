@@ -8,8 +8,13 @@ import { SESSION_MAX_WORDS } from './meta.js';
 
 const SOURCES = ['manual', 'library', 'story', 'video', 'dictionary', 'list'];
 
+// Card pictures are small data URLs. A picture that is missing or too large is dropped, never rejected.
+const MAX_PICTURE_CHARS = 450_000;
+const cleanPicture = (v) => (typeof v === 'string' && v.startsWith('data:image/') && v.length <= MAX_PICTURE_CHARS ? v : '');
+
 function rowToWord(r) {
   return {
+    frontImage: r.front_image || '', backImage: r.back_image || '',
     id: r.id, collectionId: r.collection_id, vocabularyId: r.vocabulary_id, wordKey: r.word_key,
     tamil: r.tamil, transliteration: r.transliteration, english: r.english, hindi: r.hindi, malayalam: r.malayalam,
     partOfSpeech: r.part_of_speech, topicId: r.topic_id, topic: r.topic_name || null,
@@ -56,6 +61,7 @@ export function validateCustomWord(input, lang = 'ta') {
     .map((s) => String(s).trim()).filter(Boolean).slice(0, 10);
   // Nothing typed is rejected: a card may be empty, or hold text in any script. The problems are only advice.
   return {
+    frontImage: cleanPicture(input.frontImage), backImage: cleanPicture(input.backImage),
     tamil, english: english.slice(0, 200),
     transliteration: String(input.transliteration || '').trim().slice(0, 120) || transliterate(tamil),
     hindi: String(input.hindi || '').trim().slice(0, 200), malayalam: String(input.malayalam || '').trim().slice(0, 200),
@@ -155,9 +161,9 @@ export function createCollectionsService({ db, clock, meta, vocabulary }) {
       const ts = now();
       const dup = w.tamil && w.english ? db.get('SELECT id FROM collection_words WHERE collection_id = ? AND tamil = ? AND lower(english) = lower(?)', collectionId, w.tamil, w.english) : null;
       if (dup) throw conflict('This word is already in the collection', { duplicate: true, wordId: dup.id });
-      const r = db.run(`INSERT INTO collection_words(collection_id, user_id, lang, vocabulary_id, word_key, tamil, transliteration, english, hindi, malayalam, part_of_speech, examples, collocations, synonyms, notes, source, source_ref, created_at, updated_at)
-        VALUES (?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, collectionId, userId, col.lang, `m:${crypto.randomUUID()}`, w.tamil, w.transliteration, w.english, w.hindi, w.malayalam,
-        String(input.partOfSpeech || ''), j(w.examples), j(w.collocations), j(w.synonyms), w.notes, source, input.sourceRef ? String(input.sourceRef).slice(0, 200) : null, ts, ts);
+      const r = db.run(`INSERT INTO collection_words(collection_id, user_id, lang, vocabulary_id, word_key, tamil, transliteration, english, hindi, malayalam, part_of_speech, examples, collocations, synonyms, notes, source, source_ref, front_image, back_image, created_at, updated_at)
+        VALUES (?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, collectionId, userId, col.lang, `m:${crypto.randomUUID()}`, w.tamil, w.transliteration, w.english, w.hindi, w.malayalam,
+        String(input.partOfSpeech || ''), j(w.examples), j(w.collocations), j(w.synonyms), w.notes, source, input.sourceRef ? String(input.sourceRef).slice(0, 200) : null, w.frontImage, w.backImage, ts, ts);
       db.run('UPDATE collections SET updated_at = ? WHERE id = ?', ts, collectionId);
       return Number(r.lastInsertRowid);
     });
@@ -191,12 +197,13 @@ export function createCollectionsService({ db, clock, meta, vocabulary }) {
     if (!cur) throw notFound('Word not found');
     const merged = {
       tamil: cur.tamil, english: cur.english, transliteration: cur.transliteration, hindi: cur.hindi, malayalam: cur.malayalam, notes: cur.notes,
-      examples: parseJSON(cur.examples, []), collocations: parseJSON(cur.collocations, []), synonyms: parseJSON(cur.synonyms, []), ...input,
+      examples: parseJSON(cur.examples, []), collocations: parseJSON(cur.collocations, []), synonyms: parseJSON(cur.synonyms, []),
+      frontImage: cur.front_image, backImage: cur.back_image, ...input,
     };
     if (input.tamil !== undefined && input.transliteration === undefined && input.tamil !== cur.tamil) merged.transliteration = '';
     const w = validateCustomWord(merged, cur.lang);
-    db.run(`UPDATE collection_words SET tamil=?, transliteration=?, english=?, hindi=?, malayalam=?, examples=?, collocations=?, synonyms=?, notes=?, updated_at=? WHERE id=?`,
-      w.tamil, w.transliteration, w.english, w.hindi, w.malayalam, j(w.examples), j(w.collocations), j(w.synonyms), w.notes, now(), wordId);
+    db.run(`UPDATE collection_words SET tamil=?, transliteration=?, english=?, hindi=?, malayalam=?, examples=?, collocations=?, synonyms=?, notes=?, front_image=?, back_image=?, updated_at=? WHERE id=?`,
+      w.tamil, w.transliteration, w.english, w.hindi, w.malayalam, j(w.examples), j(w.collocations), j(w.synonyms), w.notes, w.frontImage, w.backImage, now(), wordId);
   }
 
   function deleteWord(userId, collectionId, wordId) {

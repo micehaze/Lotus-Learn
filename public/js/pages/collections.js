@@ -1,5 +1,6 @@
 import { h, raw, api, qs, state, win, ta, lotus, level, empty, toast, confirmDialog, modal, errorsBox, formData, go, langName } from '../core.js';
 import { radar } from '../charts.js';
+import { mountCardEditor } from './card-editor.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -43,26 +44,9 @@ const fieldsToWord = (d) => ({ tamil: d.tamil, transliteration: d.transliteratio
 export function create({ navigate }) {
   return {
     title: 'New collection', scene: 'fern',
-    html: h`<div style="max-width:860px;margin:0 auto">${win({ title: 'Create collection', variant: 'salmon', corner: 'hibiscus', cornerBr: true, body: h`<form data-create>
-      <label class="field"><span>Collection name *</span><input type="text" name="title" maxlength="80" required placeholder="Romantic vocabulary"></label>
-      <label class="field"><span>Description (optional)</span><input type="text" name="description" maxlength="500"></label>
-      <div data-words></div>
-      <div class="btn-row"><button class="btn btn--cyan" type="button" data-add>Add word</button></div>
-      <div data-err></div>
-      <div class="btn-row" style="margin-top:16px"><button class="btn btn--bloom btn--big" type="submit">Save</button><a class="btn btn--ghost" href="/collections">Cancel</a></div></form>` })}</div>`,
+    html: h`<div style="max-width:860px;margin:0 auto">${win({ title: 'Create collection', variant: 'salmon', corner: 'hibiscus', cornerBr: true, body: h`<div data-card-editor></div>` })}</div>`,
     mount(root) {
-      const box = root.querySelector('[data-words]');
-      const add = () => { const d = document.createElement('fieldset'); d.className = 'win'; d.style.cssText = 'margin:0 0 14px;padding:12px'; d.innerHTML = String(h`<legend class="label">Word ${box.children.length + 1}</legend>${wordFields()}<button class="btn btn--small btn--danger" type="button" data-rm>Remove word</button>`); box.append(d); d.querySelector('[data-rm]').addEventListener('click', () => d.remove()); d.querySelector('input').focus(); };
-      root.querySelector('[data-add]').addEventListener('click', add);
-      root.querySelector('[data-create]').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const f = e.target;
-        const words = [...box.querySelectorAll('fieldset')].map((fs) => fieldsToWord(Object.fromEntries([...fs.querySelectorAll('[name]')].map((i) => [i.name, i.value]))));
-        try {
-          const r = await api('/collections', { method: 'POST', body: { title: f.title.value, description: f.description.value, words } });
-          toast('Collection saved.'); navigate(`/collections/${r.id}`, { replace: true });
-        } catch (err) { root.querySelector('[data-err]').innerHTML = String(errorsBox(err)); }
-      });
+      mountCardEditor(root.querySelector('[data-card-editor]'), { onSaved: (id) => navigate(`/collections/${id}`, { replace: true }) });
     },
   };
 }

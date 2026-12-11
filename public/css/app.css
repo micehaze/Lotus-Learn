@@ -544,3 +544,16 @@ body[data-theme] .wcard:nth-child(2n)::before { background-image: var(--orn-b); 
 .pair-editor textarea { width: 100%; min-height: 50vh; font-size: 1.05rem; }
 .field-inline { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 760px) { .pair-editor { grid-template-columns: 1fr; } }
+
+/* Card editor (collections, Vocabulary and Daily Topic "Add") */
+.ce { display: flex; flex-direction: column; gap: 12px; }
+.ce-top { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.ce-card { position: relative; min-height: 340px; border: 3px solid #3a2033; border-radius: 14px; background: #fffdf5; padding: 18px; cursor: pointer; }
+.ce-face { display: none; flex-direction: column; gap: 10px; min-height: 300px; cursor: default; }
+.ce-card:not(.is-back) .ce-front, .ce-card.is-back .ce-back { display: flex; }
+.ce-card textarea { width: 100%; min-height: 120px; font-size: 1.4rem; }
+.ce-label { font-size: .8rem; opacity: .7; }
+.ce-pic { position: relative; }
+.ce-pic img { display: block; max-width: 100%; max-height: 240px; border-radius: 10px; }
+.ce-x { position: absolute; top: 4px; right: 4px; }
+.ce-drop { border: 2px dashed #b08aa0; border-radius: 10px; padding: 14px; text-align: center; color: #7a5a6e; }

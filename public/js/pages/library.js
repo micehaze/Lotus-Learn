@@ -3,6 +3,8 @@ import { tokenize } from '/shared/tamil.js';
 import { NATIVE_RE } from '/shared/indic.js';
 import { openStoryForm, openVideoForm } from './library-admin.js';
 const hasTamil = (t) => NATIVE_RE.test(t);
+/** Tag filter for stories and videos. Tags are the same topics the dictionary uses. */
+const tagFilter = (value) => h`<label class="field"><span>Tag</span><select name="topic"><option value="">All</option>${(state.meta?.topics || []).map((t) => h`<option value="${t.slug}" ${t.slug === value ? raw('selected') : ''}>${t.name}</option>`)}</select></label>`;
 
 const CAT = (c) => String(c || '').replace(/-/g, ' ');
 
@@ -34,7 +36,7 @@ function bindLibraryUpdate(root, { path, lang, label, working, title, links }) {
 }
 
 export async function reading({ query, navigate }) {
-  const r = await api(`/stories${qs({ level: query.level, category: query.category, q: query.q })}`);
+  const r = await api(`/stories${qs({ level: query.level, topic: query.topic, q: query.q })}`);
   const m = state.meta;
   const lang = state.lang;
   const prompt = `Write three original short stories for a learner of ${langName()}. Use the original script. Each story should have at least 20 full sentences, with Latin transliteration and an English translation after each paragraph.`;
@@ -50,14 +52,14 @@ export async function reading({ query, navigate }) {
       </details>
       ${win({ title: 'Filter stories', variant: 'salmon', body: h`<form class="filters" data-f>
         <label class="field"><span>Level</span><select name="level"><option value="">All</option>${m.levels.map((l) => h`<option value="${l.code}" ${l.code === query.level ? raw('selected') : ''}>${l.code} · ${l.name}</option>`)}</select></label>
-        <label class="field"><span>Category</span><select name="category"><option value="">All</option>${m.storyCategories.map((c) => h`<option value="${c}" ${c === query.category ? raw('selected') : ''}>${CAT(c)}</option>`)}</select></label>
+        ${tagFilter(query.topic)}
         <label class="field"><span>Title</span><input type="search" name="q" value="${query.q || ''}"></label><button class="btn btn--cyan" type="submit">Show stories</button></form>` })}
       ${r.items.length ? h`<div class="cards cards--wide">${r.items.map((s, i) => win({ title: s.titleEn || s.title, variant: ['', 'green', 'coral', 'orange'][i % 4], corner: i === 0 ? 'hibiscus' : undefined, body: h`
           <p class="ta ta-lg" lang="${s.lang}" style="margin:0">${s.title}</p><p class="small muted">${s.summary}</p>
-          <div class="row small">${level(s.level)}<span class="chip">${CAT(s.category)}</span><span class="chip chip--salmon">${s.register}</span><span class="muted">${s.wordCount} words · ~${s.readingMinutes} min</span></div>
+          <div class="row small">${level(s.level)}${s.topic ? h`<span class="chip">${s.topic}</span>` : ''}<span class="chip chip--salmon">${s.register}</span><span class="muted">${s.wordCount} words · ~${s.readingMinutes} min</span></div>
           ${s.progress ? h`<div class="meter" style="--v:${s.progress.progress}%;margin-top:10px" aria-label="Read ${s.progress.progress}%"><span></span></div>` : ''}`,
           foot: h`<span class="small muted" style="margin-right:auto">${s.reviewStatus === 'ai-unreviewed' ? 'AI-assisted' : s.sourceType}</span><a class="btn btn--small" href="/reading/${s.id}">${s.progress?.progress >= 100 ? 'Read again' : s.progress ? 'Continue' : 'Read'}</a>` }))}</div>`
-        : h`<div ${query.level || query.category || query.q ? '' : raw('data-library-empty')}>${win({ title: 'No stories', body: empty('No stories match', query.level || query.category || query.q ? 'Try another level or category.' : 'Select Update Stories to add three stories.') })}</div>`}
+        : h`<div ${query.level || query.topic || query.q ? '' : raw('data-library-empty')}>${win({ title: 'No stories', body: empty('No stories match', query.level || query.topic || query.q ? 'Try another level or tag.' : 'Select Update Stories to add three stories.') })}</div>`}
     </div>`,
     mount(root) {
       root.querySelector('[data-f]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/reading${qs(Object.fromEntries(new FormData(e.target)))}`); });
@@ -134,7 +136,7 @@ export async function reader({ params }) {
     html: h`<div style="max-width:860px;margin:0 auto" class="stack">
       ${win({ title: s.titleEn || 'Story', variant: 'salmon', corner: 'hibiscus', cornerBr: true, body: h`
         <h1 class="ta ta-xl" lang="${s.lang}" style="margin:0">${s.title}</h1><span class="tr">${transliterate(s.title)}</span>
-        <div class="row small" style="margin:8px 0">${level(s.level)}<span class="chip">${CAT(s.category)}</span><span class="chip chip--salmon">${s.register}</span><span class="chip">${s.sentenceCount} sentences · ~${s.readingMinutes} min</span>${s.topic ? h`<span class="chip chip--green">${s.topic}</span>` : ''}</div>
+        <div class="row small" style="margin:8px 0">${level(s.level)}${s.topic ? h`<span class="chip">${s.topic}</span>` : ''}<span class="chip chip--salmon">${s.register}</span><span class="chip">${s.sentenceCount} sentences · ~${s.readingMinutes} min</span>${s.topic ? h`<span class="chip chip--green">${s.topic}</span>` : ''}</div>
         <div class="btn-row" role="group" aria-label="Reading aids"><label class="check"><input type="checkbox" data-tog="tr" ${state.profile.showTransliteration ? raw('checked') : ''}> Transliteration</label><label class="check"><input type="checkbox" data-tog="en"> English translation</label></div>
         <p class="small muted" style="margin:8px 0 0">Tap any word to look it up. Select several words to save a phrase.</p>` })}
       ${win({ title: 'Story', corner: 'frangipani', body: h`<div class="reader" data-reader>
@@ -165,7 +167,7 @@ export async function reader({ params }) {
 }
 
 export async function videos({ query, navigate }) {
-  const list = await api(`/videos${qs({ level: query.level, category: query.category, favorite: query.favorite, watched: query.watched })}`);
+  const list = await api(`/videos${qs({ level: query.level, topic: query.topic, favorite: query.favorite, watched: query.watched })}`);
   const m = state.meta;
   const lang = state.lang;
   return {
@@ -175,12 +177,12 @@ export async function videos({ query, navigate }) {
       ${libraryUpdate('Update Videos')}
       ${win({ title: 'Filter videos', variant: 'salmon', body: h`<form class="filters" data-f>
         <label class="field"><span>Level</span><select name="level"><option value="">All</option>${m.levels.map((l) => h`<option value="${l.code}" ${l.code === query.level ? raw('selected') : ''}>${l.code}</option>`)}</select></label>
-        <label class="field"><span>Category</span><select name="category"><option value="">All</option>${m.videoCategories.map((c) => h`<option value="${c}" ${c === query.category ? raw('selected') : ''}>${CAT(c)}</option>`)}</select></label>
+        ${tagFilter(query.topic)}
         <label class="field"><span>Show</span><select name="favorite"><option value="">All videos</option><option value="true" ${query.favorite === 'true' ? raw('selected') : ''}>Favourites</option></select></label>
         <label class="field"><span>Watched</span><select name="watched"><option value="">Any</option><option value="false" ${query.watched === 'false' ? raw('selected') : ''}>Not watched yet</option><option value="true" ${query.watched === 'true' ? raw('selected') : ''}>Watched</option></select></label>
         <button class="btn btn--cyan" type="submit">Show videos</button></form>` })}
-      ${list.length ? h`<div class="cards cards--wide">${list.map((v) => h`<a class="win vcard" href="/videos/${v.id}" style="text-decoration:none;color:inherit">${v.thumbnailUrl ? h`<img src="${v.thumbnailUrl}" alt="" loading="lazy">` : h`<div style="aspect-ratio:16/9;display:grid;place-items:center;background:var(--paper-sunk);border-bottom:2px solid var(--line)">▶ external link</div>`}<div class="win__body"><strong>${v.title}</strong><div class="row small" style="margin-top:6px">${level(v.level)}<span class="chip">${CAT(v.category)}</span><span>${fmtDur(v.durationSeconds)}</span>${v.favorite ? h`<span class="chip chip--pink">★ favourite</span>` : ''}${v.watched ? h`<span class="chip chip--green">watched</span>` : ''}</div></div></a>`)}</div>`
-        : h`<div ${query.level || query.category || query.favorite || query.watched ? '' : raw('data-library-empty')}>${win({ title: 'No videos yet', variant: 'coral', corner: 'coral', body: empty(`The ${langName()} video shelf is empty`, query.level || query.category || query.favorite || query.watched ? 'No videos match these filters.' : 'Select Update Videos to get three links.') })}</div>`}
+      ${list.length ? h`<div class="cards cards--wide">${list.map((v) => h`<a class="win vcard" href="/videos/${v.id}" style="text-decoration:none;color:inherit">${v.thumbnailUrl ? h`<img src="${v.thumbnailUrl}" alt="" loading="lazy">` : h`<div style="aspect-ratio:16/9;display:grid;place-items:center;background:var(--paper-sunk);border-bottom:2px solid var(--line)">▶ external link</div>`}<div class="win__body"><strong>${v.title}</strong><div class="row small" style="margin-top:6px">${level(v.level)}${v.topic ? h`<span class="chip">${v.topic}</span>` : ''}<span>${fmtDur(v.durationSeconds)}</span>${v.favorite ? h`<span class="chip chip--pink">★ favourite</span>` : ''}${v.watched ? h`<span class="chip chip--green">watched</span>` : ''}</div></div></a>`)}</div>`
+        : h`<div ${query.level || query.topic || query.favorite || query.watched ? '' : raw('data-library-empty')}>${win({ title: 'No videos yet', variant: 'coral', corner: 'coral', body: empty(`The ${langName()} video shelf is empty`, query.level || query.topic || query.favorite || query.watched ? 'No videos match these filters.' : 'Select Update Videos to get three links.') })}</div>`}
     </div>`,
     mount(root) {
       root.querySelector('[data-f]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/videos${qs(Object.fromEntries(new FormData(e.target)))}`); });
@@ -204,7 +206,7 @@ export async function video({ params }) {
       ${win({ title: v.title, variant: 'salmon', corner: 'hibiscus', body: h`${v.embedUrl ? h`<div class="video-frame"><iframe src="${v.embedUrl}" title="${v.title}" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : h`<div class="notice notice--info">This video is hosted on an external site. <a href="${v.watchUrl}" target="_blank" rel="noopener">Open it in a new tab</a>.</div>`}
         <div class="btn-row" style="margin-top:12px"><button class="btn ${v.favorite ? '' : 'btn--ghost'}" type="button" data-fav aria-pressed="${v.favorite}">${v.favorite ? '★ Favourite' : '☆ Add to favourites'}</button><button class="btn ${v.watched ? 'btn--green' : 'btn--ghost'}" type="button" data-watch aria-pressed="${v.watched}">${v.watched ? '✓ Watched' : 'Mark as watched'}</button><a class="btn btn--ghost" href="${v.watchUrl}" target="_blank" rel="noopener">${v.platform === 'youtube' ? 'Open on YouTube' : 'Open source page'}</a></div>` })}
       <div class="stack">
-        ${win({ title: 'About this video', variant: 'green', body: h`<dl class="kv"><dt>Channel</dt><dd>${v.channel || '—'}</dd><dt>Level</dt><dd>${v.level || '—'}</dd><dt>Category</dt><dd>${CAT(v.category)}</dd><dt>Topic</dt><dd>${v.topic || '—'}</dd><dt>Duration</dt><dd>${fmtDur(v.durationSeconds)}</dd><dt>Tamil</dt><dd>${v.register}${v.accent ? ` · ${v.accent}` : ''}</dd><dt>Published</dt><dd>${fmtDate(v.publishedAt)}</dd><dt>Added</dt><dd>${fmtDate(v.createdAt)}</dd></dl>
+        ${win({ title: 'About this video', variant: 'green', body: h`<dl class="kv"><dt>Channel</dt><dd>${v.channel || '—'}</dd><dt>Level</dt><dd>${v.level || '—'}</dd><dt>Topic</dt><dd>${v.topic || '—'}</dd><dt>Duration</dt><dd>${fmtDur(v.durationSeconds)}</dd><dt>Tamil</dt><dd>${v.register}${v.accent ? ` · ${v.accent}` : ''}</dd><dt>Published</dt><dd>${fmtDate(v.publishedAt)}</dd><dt>Added</dt><dd>${fmtDate(v.createdAt)}</dd></dl>
           ${v.description ? h`<details style="margin-top:10px"><summary>Description</summary><p class="small" style="white-space:pre-line">${v.description}</p></details>` : ''}` })}
         ${win({ title: 'Transcript', corner: 'frangipani', body: v.transcript?.length ? h`<p class="small muted">Tap a word to look it up and save it. Source: ${v.transcriptSource}</p><div class="reader" data-reader>${v.transcript.map((l) => h`<p class="para"><span class="ta" lang="${state.lang}">${wordify(l.ta)}</span><span class="tr">${transliterate(l.ta)}</span>${l.en ? h`<span class="para-en show">${l.en}</span>` : ''}</p>`)}</div>`
           : h`<p class="muted">No authorised transcript is available for this video. Use the YouTube player's captions if the creator provides them.</p>` })}

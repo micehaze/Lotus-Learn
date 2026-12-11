@@ -1,4 +1,5 @@
 import { h, api, qs, state, win, ta, level, empty, toast, saveToCollection, langName, go } from '../core.js';
+import { openCardEditor } from './card-editor.js';
 const fmtDate=date=>new Intl.DateTimeFormat(undefined,{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'}).format(new Date(date+'T12:00:00Z'));
 const constructions={adj_noun:'Adjective + noun',verb_object:'Verb + object',noun_verb:'Noun + verb',adv_verb:'Manner + action',common:'Common expression'};
 
@@ -34,12 +35,12 @@ function bindTopic(root, t) {
   root.querySelector('[data-study]')?.addEventListener('click', () => save(true));
 }
 
-export async function today({ query }) {
+export async function today({ query, navigate }) {
   const t = await api(`/daily-topic/today${qs({ all: query.all })}`);
   return {
     title: 'Daily Topic', scene: 'fern',
-    html: h`<div class="page-head"><div><h1>Daily Topic</h1><p>One shared daily microtopic, with natural ${langName()} words and expressions.</p></div><a class="btn btn--cyan" href="/daily-topic/archive">Topic archive</a></div>${topicView(t, { all: !!query.all, base: '/daily-topic' })}`,
-    mount: (root) => t && bindTopic(root, t),
+    html: h`<div class="page-head"><div><h1>Daily Topic</h1><p>One shared daily microtopic, with natural ${langName()} words and expressions.</p></div><div class="btn-row"><button class="btn btn--bloom" type="button" data-add-collection>Add</button><a class="btn btn--cyan" href="/daily-topic/archive">Topic archive</a></div></div>${topicView(t, { all: !!query.all, base: '/daily-topic' })}`,
+    mount: (root) => { root.querySelector('[data-add-collection]')?.addEventListener('click', () => openCardEditor({ navigate })); return t && bindTopic(root, t); },
   };
 }
 export async function detail({ params, query }) {

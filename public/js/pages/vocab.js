@@ -1,5 +1,6 @@
 import { h, raw, api, qs, state, win, ta, level, empty, saveToCollection, debounce, toast, errorsBox, langName, transliterate, confirmDialog } from '../core.js';
 import { adminEntryHtml, bindAdminEntryEditor } from './dictionary-admin.js';
+import { openCardEditor } from './card-editor.js';
 
 const posName = (p) => state.meta?.partsOfSpeech?.find((x) => x.code === p)?.name || ({ postposition: 'postposition', idiom: 'idiom / proverb' }[p] || p);
 const regLabel = (r) => ({ common: 'common (spoken & written)', spoken: 'spoken', formal: 'formal / written', literary: 'literary', colloquial: 'colloquial' }[r] || r);
@@ -65,7 +66,7 @@ export async function browse({ query, navigate }) {
   const link = (p) => `/vocabulary${qs({ ...query, page: p })}`;
   return {
     title: 'Vocabulary', scene: 'fern',
-    html: h`<div class="page-head"><div><h1>${langName()} vocabulary</h1><p>${res.total} published words, by level, topic and part of speech.</p></div><a class="btn btn--cyan" href="/daily-topic">Today’s Daily Topic</a></div>
+    html: h`<div class="page-head"><div><h1>${langName()} vocabulary</h1><p>${res.total} published words, by level, topic and part of speech.</p></div><div class="btn-row"><button class="btn btn--bloom" type="button" data-add-collection>Add</button><a class="btn btn--cyan" href="/daily-topic">Today’s Daily Topic</a></div></div>
     <div class="stack">
       ${win({ title: 'Find words', variant: 'salmon', body: h`<form class="filters" data-filters>
         ${sel('Level', 'level', m.levels.map((l) => [l.code, `${l.code} · ${l.name}`]), query.level)}${sel('Topic', 'topic', m.topics.map((t) => [t.slug, t.name]), query.topic)}
@@ -77,7 +78,7 @@ export async function browse({ query, navigate }) {
       ${win({ title: `Words · page ${res.page} of ${res.pages}`, corner: 'hibiscus', body: res.items.length ? h`<div class="cards">${res.items.map((w) => wordCard(w))}</div>
         <div class="spread" style="margin-top:14px">${res.page > 1 ? h`<a class="btn btn--ghost btn--small" href="${link(res.page - 1)}">Previous page</a>` : h`<span></span>`}${res.page < res.pages ? h`<a class="btn btn--ghost btn--small" href="${link(res.page + 1)}">Next page</a>` : ''}</div>` : empty('No words match', 'Try fewer filters or another search.') })}
     </div>`,
-    mount(root) { bindSave(root); root.querySelector('[data-filters]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/vocabulary${qs(Object.fromEntries(new FormData(e.target)))}`); }); },
+    mount(root) { bindSave(root); root.querySelector('[data-add-collection]')?.addEventListener('click', () => openCardEditor({ navigate })); root.querySelector('[data-filters]').addEventListener('submit', (e) => { e.preventDefault(); navigate(`/vocabulary${qs(Object.fromEntries(new FormData(e.target)))}`); }); },
   };
 }
 
