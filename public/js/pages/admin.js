@@ -1,5 +1,5 @@
 import { h, raw, api, qs, state, win, level, toast, errorsBox, confirmDialog, modal, fmtDate, langName } from '../core.js';
-import { chip, labels, openPicker } from './dictionary-admin.js';
+import { editorTab } from './grammar-editor.js';
 
 const TABS = [['overview', 'Overview'], ['review', 'Review queue'], ['vocabulary', 'Vocabulary'], ['import', 'Import'], ['lists', 'Lists'], ['taxonomy', 'Topics & levels'], ['stories', 'Stories'], ['videos', 'Videos'], ['grammar', 'Grammar'], ['topics', 'Daily Topics'], ['jobs', 'Automation'], ['settings', 'Settings'], ['users', 'Users']];
 const status = (s) => h`<span class="status-${s}">${s}</span>`;
@@ -348,71 +348,50 @@ async function users() {
 }
 
 async function grammarTab({ query }) {
+  const cats = await api('/admin/grammar/categories');
+  if (query.note) return editorTab(query.note, cats);
   const st = query.status || 'published';
   const filters = { status: st, level: query.level || '', topic: query.topic || '', q: query.q || '' };
-  const [list, cats] = await Promise.all([api(`/admin/grammar${qs(filters)}`), api('/admin/grammar/categories')]);
-  const editing = query.edit ? await api(`/admin/grammar/${query.edit}`) : null;
-  const exText = (arr) => (arr || []).map((e) => [e.native, e.en, e.note].filter(Boolean).join(' | ')).join('\n');
-  const toEx = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [native, en = '', note = ''] = l.split('|').map((x) => x.trim()); return { native, en, note }; });
-  // Level and tag use the same pickers as the dictionary (chips that open a list with edit, delete and Add).
-  const form = (g = {}, draft, isDraft) => h`<form data-gf>
-    <div class="ae-chips">${chip('level', labels(draft).level)}${chip('tag', labels(draft).tag)}</div>
-    <div class="grid grid-2" style="gap:0 12px"><label class="field"><span>Title${isDraft ? '' : ' *'}</span><input name="title" value="${g.title || ''}"></label>
-    <label class="field"><span>Category</span><select name="category"><option value="">— category —</option>${cats.map((c) => h`<option value="${c.slug}" ${c.name === g.category ? raw('selected') : ''}>${c.parent ? `${c.parent} › ` : ''}${c.name}</option>`)}</select></label></div>
-    <label class="field"><span>Rule${isDraft ? '' : ' *'}</span><textarea name="rule">${g.rule || ''}</textarea></label>
-    <label class="field"><span>Nuances</span><textarea name="nuances">${g.nuances || ''}</textarea></label>
-    <label class="field"><span>Examples — one per line: ${langName()} sentence | English | note</span><textarea class="ta-input" name="examples">${exText(g.examples)}</textarea></label>
-    <label class="field"><span>Variations — blocks separated by a blank line; first line is the name, then example lines (sentence | English)</span><textarea class="ta-input" name="variations" style="min-height:120px">${(g.variations || []).map((v) => [v.name, ...v.examples.map((e) => `${e.native} | ${e.en}`)].join('\n')).join('\n\n')}</textarea></label>
-    <div data-err></div>
-    <div class="btn-row">${isDraft
-      ? h`<button class="btn btn--ghost" type="submit" data-status="draft">Save draft</button><button class="btn" type="submit" data-status="pending">Post for review</button><button class="btn btn--green" type="submit" data-status="published">Publish</button>`
-      : h`<button class="btn" type="submit">Save</button>`}</div></form>`;
-  const read = (f, draft) => {
-    const d = Object.fromEntries(new FormData(f));
-    return { ...d, level: draft.level || '', topic_id: draft.topic ? Number(draft.topic) : null, examples: toEx(d.examples), variations: String(d.variations || '').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).map((b) => { const [name, ...rest] = b.split('\n'); return { name: name.trim(), examples: toEx(rest.join('\n')) }; }) };
-  };
+  const list = await api(`/admin/grammar${qs(filters)}`);
   const tabs = [['published', 'Published'], ['pending', 'Pending'], ['rejected', 'Rejected'], ['draft', 'Drafts']];
-  const tagLabel = (t) => (t.topic ? `#${t.topic}` : '—');
+  const go = (s) => `/admin/grammar${qs({ status: s, level: filters.level, topic: filters.topic, q: filters.q })}`;
   return {
-    html: h`<div class="btn-row" style="margin-bottom:10px"><button class="btn btn--bloom" data-new>Add ${langName()} grammar note</button>${state.meta.features.ai ? h`<button class="btn btn--cyan" data-gen>Generate with AI</button>` : ''}${tabs.map(([s, label]) => h`<a class="btn btn--small ${s === st ? '' : 'btn--ghost'}" href="/admin/grammar${qs({ status: s, level: filters.level, topic: filters.topic })}">${label} · ${list.counts?.[s] ?? 0}</a>`)}</div>
+    html: h`<div class="btn-row" style="margin-bottom:10px"><a class="btn btn--bloom" href="/admin/grammar?note=new">+ Add ${langName()} grammar note</a>${tabs.map(([s, label]) => h`<a class="btn btn--small ${s === st ? '' : 'btn--ghost'}" href="${go(s)}">${label} · ${list.counts?.[s] ?? 0}</a>`)}</div>
     <form class="filters" method="get" action="/admin/grammar" style="margin-bottom:10px">
       <input type="hidden" name="status" value="${st}">
       <label class="field"><span>Search title</span><input type="search" name="q" value="${filters.q}"></label>
       <label class="field"><span>Level</span><select name="level"><option value="">All</option>${state.meta.levels.map((l) => h`<option value="${l.code}" ${l.code === filters.level ? raw('selected') : ''}>${l.code}</option>`)}</select></label>
       <label class="field"><span>Tag</span><select name="topic"><option value="">All</option>${(state.meta.topics || []).map((t) => h`<option value="${t.slug}" ${t.slug === filters.topic ? raw('selected') : ''}>${t.name}</option>`)}</select></label>
       <button class="btn btn--small btn--ghost" type="submit">Filter</button></form>
-    <div class="table-wrap"><table class="tbl"><tr><th>Title</th><th>Tag</th><th>Level</th><th>Last edited</th><th>Status</th><th></th></tr>${list.items.map((g) => h`<tr><td>${g.title || '(untitled draft)'}</td><td class="small">${g.topic ? `#${g.topic}` : '—'}</td><td>${g.level ? level(g.level) : '—'}</td><td class="small">${fmtDate(g.updatedAt)}</td><td>${status(g.status)}</td><td><div class="btn-row"><button class="btn btn--small btn--ghost" data-edit="${g.id}" title="Edit" aria-label="Edit">✎</button>${g.status === 'published' ? h`<button class="btn btn--small btn--ghost" data-st="${g.id}:draft">Unpublish</button>` : h`<button class="btn btn--small btn--green" data-st="${g.id}:published">Publish</button>`}<button class="btn btn--small btn--danger" data-del="${g.id}" title="Delete" aria-label="Delete">🗑</button></div></td></tr>`)}</table></div>`,
+    <div class="btn-row" data-bulk-bar style="margin-bottom:8px"><span class="small" data-sel-count>0 selected</span><button class="btn btn--small" data-bulk="published">Publish</button><button class="btn btn--small btn--ghost" data-bulk="draft">Move to drafts</button><button class="btn btn--small btn--danger" data-bulk="delete">Delete</button></div>
+    <div class="table-wrap"><table class="tbl"><tr><th><span class="sr-only">Select</span></th><th>Title</th><th>Tag</th><th>Level</th><th>Last edited</th><th>Status</th><th></th></tr>
+      ${list.items.map((g) => h`<tr><td><input type="checkbox" data-sel="${g.id}" aria-label="Select ${g.title || 'untitled draft'}"></td><td><a href="/admin/grammar?note=${g.id}">${g.title || '(untitled draft)'}</a></td><td class="small">${g.topicName ? `#${g.topicName}` : '—'}</td><td>${g.level ? level(g.level) : '—'}</td><td class="small">${fmtDate(g.updatedAt)}</td><td>${status(g.status)}</td>
+        <td><div class="btn-row"><a class="btn btn--small btn--ghost" href="/admin/grammar?note=${g.id}" title="Edit" aria-label="Edit">✎</a>${g.status === 'published' ? h`<button class="btn btn--small btn--ghost" data-st="${g.id}:draft">Unpublish</button>` : h`<button class="btn btn--small btn--green" data-st="${g.id}:published">Publish</button>`}<button class="btn btn--small btn--danger" data-del="${g.id}" title="Delete" aria-label="Delete">🗑</button></div></td></tr>`)}
+    </table></div>`,
     mount(root, reload) {
-      const open = (g) => {
-        const draft = { level: g?.level || null, topic: g?.topicId != null ? String(g.topicId) : null };
-        const isDraft = !g || g.status === 'draft';
-        modal({ title: g ? 'Edit grammar note' : 'New grammar note', body: form(g || {}, draft, isDraft), onMount(el, close) {
-          el.querySelector('.modal')?.style.setProperty('width', 'min(860px,100%)');
-          const f = el.querySelector('[data-gf]');
-          f.querySelectorAll('[data-chip]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openPicker(btn.dataset.chip, btn, draft, f); }));
-          f.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const body = read(e.target, draft);
-            const chosen = e.submitter?.dataset.status;
-            try {
-              if (g) { if (chosen) body.status = chosen; await api(`/admin/grammar/${g.id}`, { method: 'PATCH', body }); }
-              else await api('/admin/grammar', { method: 'POST', body: { ...body, status: chosen || 'draft' } });
-              close(); toast(chosen === 'draft' || (!g && !chosen) ? 'Draft saved.' : 'Saved.'); reload();
-            } catch (x) { el.querySelector('[data-err]').innerHTML = String(errorsBox(x)); }
-          });
-        } });
-      };
-      root.querySelector('[data-new]').addEventListener('click', () => open(null));
-      root.querySelector('[data-gen]')?.addEventListener('click', async (e) => { e.target.disabled = true; toast('Generating…'); const j = await api('/admin/jobs', { method: 'POST', body: { type: 'grammar' } }).catch((x) => ({ status: 'failed', error: x.message })); toast(j.status === 'succeeded' ? 'Lesson generated — waiting for review.' : `Failed: ${j.error}`, j.status === 'succeeded' ? 'ok' : 'bad'); reload(); });
+      const selected = () => [...root.querySelectorAll('[data-sel]:checked')].map((c) => c.dataset.sel);
+      const updateCount = () => { root.querySelector('[data-sel-count]').textContent = `${selected().length} selected`; };
+      root.addEventListener('change', updateCount);
       root.addEventListener('click', async (e) => {
-        const ed = e.target.closest('[data-edit]'); const s = e.target.closest('[data-st]'); const d = e.target.closest('[data-del]');
+        const s = e.target.closest('[data-st]'); const d = e.target.closest('[data-del]'); const bulk = e.target.closest('[data-bulk]');
         try {
-          if (ed) open(await api(`/admin/grammar/${ed.dataset.edit}`));
           if (s) { const [id, v] = s.dataset.st.split(':'); await api(`/admin/grammar/${id}/status`, { method: 'POST', body: { status: v } }); reload(); }
           if (d && await confirmDialog({ text: 'Delete this grammar note? Its bookmarks and progress are removed too.' })) { await api(`/admin/grammar/${d.dataset.del}`, { method: 'DELETE' }); reload(); }
+          if (bulk) {
+            const ids = selected();
+            if (!ids.length) return toast('Select at least one note.', 'bad');
+            if (bulk.dataset.bulk === 'delete') {
+              if (!(await confirmDialog({ text: `Delete ${ids.length} note(s)? Their bookmarks and progress are removed too.` }))) return;
+              await Promise.all(ids.map((id) => api(`/admin/grammar/${id}`, { method: 'DELETE' })));
+            } else {
+              const results = await Promise.allSettled(ids.map((id) => api(`/admin/grammar/${id}/status`, { method: 'POST', body: { status: bulk.dataset.bulk } })));
+              const failed = results.filter((r) => r.status === 'rejected').length;
+              toast(failed ? `${ids.length - failed} changed; ${failed} need more work first (open them to see what is missing).` : `${ids.length} changed.`, failed ? 'bad' : 'ok');
+            }
+            reload();
+          }
         } catch (x) { toast(x.message, 'bad'); }
       });
-      if (editing) open(editing);
     },
   };
 }

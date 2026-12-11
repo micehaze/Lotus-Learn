@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { validateNative, isLang, transliterateAny, LANGUAGES } from '../../shared/indic.js';
+import { isLang, LANGUAGES } from '../../shared/indic.js';
 import { normalizeText } from '../../shared/tamil.js';
+import { normalizeBlocks, collectMediaIds, blockPlainText, exampleItems, ruleText, comparisonRows, legacyToBlocks } from '../../shared/blocks.js';
 import { bad, notFound, conflict, parseJSON, j, sha256, slugify } from '../util.js';
 
 /** Hierarchy shared by all four languages. Names describe the real structures (postpositions and case
@@ -25,6 +26,9 @@ export const GRAMMAR_TREE = [
 /** Lesson statuses. Only published lessons reach learners. Drafts are kept for the admin to finish later. */
 export const STATUSES = ['draft', 'pending', 'published', 'rejected'];
 
+export const MEDIA_KINDS = { 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'audio/mpeg': 'audio', 'audio/ogg': 'audio', 'audio/wav': 'audio', 'audio/mp4': 'audio' };
+export const MAX_MEDIA_BYTES = 450 * 1024;
+
 export function createGrammarService({ db, clock, meta }) {
   const now = () => clock.now().toISOString();
 
@@ -48,10 +52,13 @@ export function createGrammarService({ db, clock, meta }) {
 
   function view(r, progress) {
     return {
-      id: r.id, lang: r.lang, slug: r.slug, title: r.title, level: r.level, categoryId: r.category_id, category: r.category_name, parentCategory: r.parent_name || null,
+      id: r.id, lang: r.lang, slug: r.slug, title: r.title, level: r.level || null,
+      categoryId: r.category_id, category: r.category_name, parentCategory: r.parent_name || null,
       topicId: r.topic_id ?? null, topic: r.topic_slug || null, topicName: r.topic_name || null,
+      blocks: parseJSON(r.blocks, []),
       rule: r.rule, nuances: r.nuances, variations: parseJSON(r.variations, []), examples: parseJSON(r.examples, []), comparison: parseJSON(r.comparison, []),
-      status: r.status, source: r.source, reviewStatus: r.review_status, validation: parseJSON(r.validation, {}), createdAt: r.created_at, updatedAt: r.updated_at, publishedAt: r.published_at,
+      status: r.status, source: r.source, reviewStatus: r.review_status, validation: parseJSON(r.validation, {}),
+      createdAt: r.created_at, updatedAt: r.updated_at, publishedAt: r.published_at,
       progress: progress ? { bookmarked: !!progress.bookmarked, studiedAt: progress.studied_at, lastViewedAt: progress.last_viewed_at } : null,
     };
   }
@@ -62,8 +69,8 @@ export function createGrammarService({ db, clock, meta }) {
     if (category) { where.push('(c.slug = ? OR p.slug = ?)'); args.push(category, category); }
     if (topic) { where.push('t.slug = ?'); args.push(topic); }
     if (level) { where.push('l.level = ?'); args.push(level); }
-    if (q) { where.push('(lower(l.title) LIKE ? OR lower(l.rule) LIKE ? OR l.examples LIKE ?)'); const like = `%${String(q).toLowerCase()}%`; args.push(like, like, `%${q}%`); }
-    let rows = db.all(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY COALESCE(l.published_at, l.created_at) DESC, l.id DESC LIMIT ?`, ...args, Math.min(500, limit));
+    if (q) { where.push('(lower(l.title) LIKE ? OR lower(l.blocks) LIKE ?)'); const like = `%${String(q).toLowerCase()}%`; args.push(like, like); }
+    const rows = db.all(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY COALESCE(l.published_at, l.created_at) DESC, l.id DESC LIMIT ?`, ...args, Math.min(500, limit));
     const prog = userId ? new Map(db.all('SELECT * FROM grammar_progress WHERE user_id = ?', userId).map((p) => [p.lesson_id, p])) : new Map();
     let items = rows.map((r) => view(r, prog.get(r.id)));
     if (bookmarked === 'true') items = items.filter((i) => i.progress?.bookmarked);
@@ -92,6 +99,7 @@ export function createGrammarService({ db, clock, meta }) {
     return { bookmarked: !!b, studiedAt: s };
   }
 
+  /** Checks a note. Structural mistakes throw; missing content comes back in `problems` (a draft may have it). */
   function validate(input) {
     const problems = []; const warnings = [];
     const lang = input.lang;
@@ -99,7 +107,8 @@ export function createGrammarService({ db, clock, meta }) {
     const title = String(input.title || '').trim();
     if (!title) problems.push('Title is required');
     const level = String(input.level || '').toUpperCase();
-    if (!meta.snapshot().levels.has(level)) problems.push('Unknown level');
+    const levelOk = meta.snapshot().levels.has(level);
+    if (!levelOk) problems.push(level ? 'Unknown level' : 'Choose a level');
     let categoryId = null;
     if (isLang(lang)) {
       ensureCategories(lang);
@@ -112,36 +121,25 @@ export function createGrammarService({ db, clock, meta }) {
       const t = db.get('SELECT id FROM topics WHERE id = ?', Number(tagInput));
       if (!t) problems.push('Choose an existing tag'); else topicId = t.id;
     }
-    const rule = String(input.rule || '').trim();
-    if (rule.length < 20) problems.push('The rule needs a clear explanation (at least 20 characters)');
-    const checkEx = (e, where) => {
-      const native = String(e?.native || '').normalize('NFC').trim();
-      const en = String(e?.en || e?.english || '').trim();
-      if (!native || !en) { problems.push(`${where}: every example needs the sentence and an English translation`); return null; }
-      const p = isLang(lang) ? validateNative(native, lang, { minRatio: 0.6 }) : [];
-      if (p.length) { problems.push(`${where}: ${p.join(', ')}`); return null; }
-      return { native, transliteration: transliterateAny(native), en, note: String(e.note || '').trim() };
-    };
-    const examples = (Array.isArray(input.examples) ? input.examples : []).map((e, i) => checkEx(e, `Example ${i + 1}`)).filter(Boolean);
-    if (examples.length < 2) problems.push('A lesson needs at least two examples');
-    const variations = (Array.isArray(input.variations) ? input.variations : []).map((v, i) => {
-      const name = String(v?.name || '').trim();
-      const exs = (Array.isArray(v?.examples) ? v.examples : []).map((e, k) => checkEx(e, `Variation ${i + 1} example ${k + 1}`)).filter(Boolean);
-      if (!name) problems.push(`Variation ${i + 1} needs a name`);
-      if (!exs.length) problems.push(`Variation "${name || i + 1}" needs at least one example`);
-      return { name, description: String(v?.description || '').trim(), examples: exs };
-    });
-    const comparison = Array.isArray(input.comparison) ? input.comparison.filter((row) => Array.isArray(row)).slice(0, 20).map((row) => row.map((c) => String(c).slice(0, 120))) : [];
+    let blocks = [];
+    const source = Array.isArray(input.blocks) ? input.blocks : legacyToBlocks(input);
+    try {
+      const r = normalizeBlocks(source, { lang: isLang(lang) ? lang : 'ta', mediaOk: mediaOkFor(lang) });
+      blocks = r.blocks;
+      problems.push(...r.problems);
+    } catch (e) { throw bad(e.message); }
+    if (!blocks.length) problems.push('Add at least one block');
+    const complete = problems.length === 0;
     return {
       problems, warnings,
-      value: { lang, title: title.slice(0, 160), level: meta.snapshot().levels.has(level) ? level : null, category_id: categoryId, topic_id: topicId, rule: rule.slice(0, 3000), nuances: String(input.nuances || '').trim().slice(0, 3000), variations, examples, comparison,
-        content_hash: problems.length ? `draft:${randomUUID()}` : sha256(`${lang}|${normalizeText(title)}|${normalizeText(rule)}`), slug: slugify(input.slug || title) },
+      value: {
+        lang, title: title.slice(0, 160), level: levelOk ? level : null, category_id: categoryId, topic_id: topicId, blocks,
+        rule: ruleText(blocks).slice(0, 3000), nuances: '', variations: [], examples: exampleItems(blocks), comparison: comparisonRows(blocks),
+        content_hash: complete ? sha256(`${lang}|${normalizeText(title)}|${normalizeText(blockPlainText(blocks))}`) : `draft:${randomUUID()}`,
+        slug: slugify(input.slug || title),
+      },
     };
   }
-
-  /** Inputs in the shape validate() reads, built from a stored lesson. */
-  const asInput = (cur) => ({ lang: cur.lang, title: cur.title, level: cur.level, category_id: cur.categoryId, topic_id: cur.topicId,
-    rule: cur.rule, nuances: cur.nuances, variations: cur.variations, examples: cur.examples, comparison: cur.comparison });
 
   /** A complete note must not duplicate another one. Drafts are not checked. */
   function checkDuplicates(value, exceptId = -1) {
@@ -149,13 +147,15 @@ export function createGrammarService({ db, clock, meta }) {
     if (db.get('SELECT id FROM grammar_lessons WHERE lang = ? AND lower(title) = lower(?) AND id != ?', value.lang, value.title, exceptId)) throw conflict('A lesson with this title already exists for this language', { duplicate: true });
   }
 
-  /** A draft keeps its temporary slug until it is posted; posting gives it the real slug from the title. */
+  /** A posted draft takes its real slug from the title. */
   function slugFor(value, id, currentSlug) {
     if (!currentSlug.startsWith('draft-')) return currentSlug;
     let slug = value.slug;
     if (db.get('SELECT id FROM grammar_lessons WHERE lang = ? AND slug = ? AND id != ?', value.lang, slug, id)) slug = `${slug}-${value.content_hash.slice(0, 6)}`;
     return slug;
   }
+
+  const asInput = (cur) => ({ lang: cur.lang, title: cur.title, level: cur.level, category_id: cur.categoryId, topic_id: cur.topicId, blocks: cur.blocks });
 
   function create(input, { status = 'pending', source = 'editor', reviewStatus = 'editor', idempotencyKey = null, extraValidation = {} } = {}) {
     if (!STATUSES.includes(status)) throw bad('Invalid status');
@@ -167,19 +167,18 @@ export function createGrammarService({ db, clock, meta }) {
     let slug = draft && !value.title ? `draft-${randomUUID().slice(0, 8)}` : value.slug;
     if (db.get('SELECT id FROM grammar_lessons WHERE lang = ? AND slug = ?', value.lang, slug)) slug = `${slug}-${draft ? randomUUID().slice(0, 6) : hash.slice(0, 6)}`;
     const ts = now();
-    const r = db.run(`INSERT INTO grammar_lessons(lang, category_id, topic_id, slug, title, level, rule, nuances, variations, examples, comparison, status, source, review_status, validation, content_hash, idempotency_key, created_at, updated_at, published_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, value.lang, value.category_id, value.topic_id, slug, value.title, value.level, value.rule, value.nuances, j(value.variations), j(value.examples), j(value.comparison),
-      status, source, reviewStatus, j({ warnings, ...extraValidation }), hash, idempotencyKey, ts, ts, status === 'published' ? ts : null);
+    const r = db.run(`INSERT INTO grammar_lessons(lang, category_id, topic_id, slug, title, level, rule, nuances, variations, examples, comparison, blocks, status, source, review_status, validation, content_hash, idempotency_key, created_at, updated_at, published_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, value.lang, value.category_id, value.topic_id, slug, value.title, value.level, value.rule, value.nuances, j(value.variations), j(value.examples), j(value.comparison),
+      j(value.blocks), status, source, reviewStatus, j({ problems, warnings, ...extraValidation }), hash, idempotencyKey, ts, ts, status === 'published' ? ts : null);
     return Number(r.lastInsertRowid);
   }
 
   function update(id, input) {
     const cur = get(id, { any: true });
-    const row = db.get('SELECT slug FROM grammar_lessons WHERE id = ?', id);
+    const row = db.get('SELECT slug, blocks FROM grammar_lessons WHERE id = ?', id);
     const target = input.status ?? cur.status;
     if (!STATUSES.includes(target)) throw bad('Invalid status');
-    const merged = { lang: cur.lang, title: cur.title, level: cur.level, category_id: input.category !== undefined ? undefined : cur.categoryId, topic_id: cur.topicId,
-      rule: cur.rule, nuances: cur.nuances, variations: cur.variations, examples: cur.examples, comparison: cur.comparison, ...input };
+    const merged = { lang: cur.lang, title: cur.title, level: cur.level, category_id: input.category !== undefined ? undefined : cur.categoryId, topic_id: cur.topicId, blocks: cur.blocks, ...input };
     const { value, problems, warnings } = validate(merged);
     const draft = target === 'draft';
     if (problems.length && !draft) throw bad('Grammar lesson is invalid', { problems, warnings });
@@ -187,8 +186,10 @@ export function createGrammarService({ db, clock, meta }) {
     const hash = draft ? `draft:${randomUUID()}` : value.content_hash;
     const slug = draft ? row.slug : slugFor(value, id, row.slug);
     const publishedAt = target === 'published' ? (cur.publishedAt || now()) : cur.publishedAt;
-    db.run(`UPDATE grammar_lessons SET slug=?, category_id=?, topic_id=?, title=?, level=?, rule=?, nuances=?, variations=?, examples=?, comparison=?, status=?, content_hash=?, validation=?, updated_at=?, published_at=? WHERE id=?`,
-      slug, value.category_id, value.topic_id, value.title, value.level, value.rule, value.nuances, j(value.variations), j(value.examples), j(value.comparison), target, hash, j({ ...cur.validation, warnings }), now(), publishedAt, id);
+    db.run(`UPDATE grammar_lessons SET slug=?, category_id=?, topic_id=?, title=?, level=?, rule=?, nuances=?, variations=?, examples=?, comparison=?, blocks=?, status=?, content_hash=?, validation=?, updated_at=?, published_at=? WHERE id=?`,
+      slug, value.category_id, value.topic_id, value.title, value.level, value.rule, value.nuances, j(value.variations), j(value.examples), j(value.comparison),
+      j(value.blocks), target, hash, j({ problems, warnings }), now(), publishedAt, id);
+    releaseMedia(row.blocks, value.blocks, value.lang);
   }
 
   /** Moves a lesson between statuses. Pending and published lessons must pass the full check first. */
@@ -215,9 +216,82 @@ export function createGrammarService({ db, clock, meta }) {
     return out;
   }
 
-  function remove(id) { if (!db.run('DELETE FROM grammar_lessons WHERE id = ?', id).changes) throw notFound('Grammar lesson not found'); }
-  const leafCategories = (lang) => { ensureCategories(lang); return db.all('SELECT c.slug, c.name, p.name AS parent FROM grammar_categories c LEFT JOIN grammar_categories p ON p.id = c.parent_id WHERE c.lang = ? ORDER BY c.sort_order', lang); };
+  function remove(id) {
+    const row = db.get('SELECT blocks, lang FROM grammar_lessons WHERE id = ?', id);
+    if (!row) throw notFound('Grammar lesson not found');
+    db.run('DELETE FROM grammar_lessons WHERE id = ?', id);
+    releaseMedia(row.blocks, [], row.lang);
+  }
+
+  /** Deletes pictures and audio that a saved note no longer uses. */
+  function releaseMedia(oldJson, newBlocks, lang) {
+    const after = collectMediaIds(newBlocks);
+    for (const mid of collectMediaIds(parseJSON(oldJson, []))) if (!after.has(mid)) db.run('DELETE FROM grammar_media WHERE id = ? AND lang = ?', mid, lang);
+  }
+
+  // ---------------- pictures and audio
+  function mediaOkFor(lang) {
+    return (id, kind) => { const m = db.get('SELECT kind FROM grammar_media WHERE id = ? AND lang = ?', id, lang); return !!m && m.kind === kind; };
+  }
+
+  /** Stores an uploaded picture or audio clip (as a data URL) and returns its ID. */
+  function saveMedia(lang, dataUrl) {
+    if (!isLang(lang)) throw bad('Unknown language');
+    const m = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+    if (!m || !MEDIA_KINDS[m[1]]) throw bad('Use a JPEG, PNG or WebP picture, or an MP3, OGG, WAV or MP4 audio file');
+    const bytes = Buffer.from(m[2], 'base64');
+    if (!bytes.length) throw bad('The file is empty');
+    if (bytes.length > MAX_MEDIA_BYTES) throw bad('This file is larger than 450 KB. Make it smaller and try again.');
+    const kind = MEDIA_KINDS[m[1]];
+    const r = db.run('INSERT INTO grammar_media(lang, kind, mime, bytes, created_at) VALUES (?,?,?,?,?)', lang, kind, m[1], bytes, now());
+    return { id: Number(r.lastInsertRowid), kind };
+  }
+
+  function getMedia(id) {
+    const r = db.get('SELECT mime, bytes FROM grammar_media WHERE id = ?', id);
+    if (!r) throw notFound('File not found');
+    return r;
+  }
+
+  // ---------------- templates (reusable windows)
+  function listTemplates(lang) {
+    return db.all('SELECT id, name, type, data FROM grammar_templates WHERE lang = ? ORDER BY name, id', lang)
+      .map((r) => ({ id: r.id, name: r.name, type: r.type, block: parseJSON(r.data, null) }));
+  }
+
+  function saveTemplate(lang, { name, block } = {}) {
+    if (!isLang(lang)) throw bad('Unknown language');
+    const label = String(name || '').trim().slice(0, 80);
+    if (!label) throw bad('Give the template a name');
+    if (collectMediaIds([block]).size) throw bad('Templates cannot include pictures or audio. Save the text part only.');
+    let cleaned;
+    try { cleaned = normalizeBlocks([block], { lang, mediaOk: () => false }).blocks[0]; } catch (e) { throw bad(e.message); }
+    const r = db.run('INSERT INTO grammar_templates(lang, name, type, data, created_at) VALUES (?,?,?,?,?)', lang, label, cleaned.type, j(cleaned), now());
+    return { id: Number(r.lastInsertRowid) };
+  }
+
+  function deleteTemplate(lang, id) {
+    if (!db.run('DELETE FROM grammar_templates WHERE id = ? AND lang = ?', id, lang).changes) throw notFound('Template not found');
+  }
+
+  /** Older lessons (fixed sections) become blocks once, when the server starts. */
+  function convertLegacyLessons() {
+    for (const r of db.all("SELECT id, lang, rule, nuances, variations, examples, comparison FROM grammar_lessons WHERE blocks = '[]'")) {
+      try {
+        const blocks = normalizeBlocks(legacyToBlocks({
+          rule: r.rule, nuances: r.nuances, variations: parseJSON(r.variations, []), examples: parseJSON(r.examples, []), comparison: parseJSON(r.comparison, []),
+        }), { lang: r.lang }).blocks;
+        if (blocks.length) db.run('UPDATE grammar_lessons SET blocks = ? WHERE id = ?', j(blocks), r.id);
+      } catch { /* leave a lesson that cannot be converted as it is */ }
+    }
+  }
+  convertLegacyLessons();
+
+  const leafCategories = (lang) => { ensureCategories(lang); return db.all('SELECT c.id, c.slug, c.name, p.name AS parent FROM grammar_categories c LEFT JOIN grammar_categories p ON p.id = c.parent_id WHERE c.lang = ? ORDER BY c.sort_order', lang); };
   const titles = (lang) => db.all('SELECT title FROM grammar_lessons WHERE lang = ?', lang).map((r) => r.title);
 
-  return { ensureCategories, categories, list, get, setProgress, validate, create, update, setStatus, statusCounts, remove, leafCategories, titles, languageName: (l) => LANGUAGES[l]?.name };
+  return {
+    ensureCategories, categories, list, get, setProgress, validate, create, update, setStatus, statusCounts, remove,
+    saveMedia, getMedia, listTemplates, saveTemplate, deleteTemplate, leafCategories, titles, languageName: (l) => LANGUAGES[l]?.name,
+  };
 }

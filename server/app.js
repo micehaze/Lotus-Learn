@@ -294,6 +294,17 @@ export function createApp(overrides = {}, deps = {}) {
   R.post('/api/admin/videos/:id/status', (ctx) => { if (!['published', 'pending', 'rejected'].includes(ctx.body.status)) throw bad('Invalid status'); library.setVideoStatus(id(ctx.params.id), ctx.body.status); if (ctx.body.status === 'published') events.publish('content', { type: 'video', id: id(ctx.params.id) }); return { ok: true }; }, A);
   R.get('/api/admin/grammar', (ctx) => ({ ...grammar.list(langOf(ctx), { ...ctx.query, status: ctx.query.status || 'published' }), counts: grammar.statusCounts(langOf(ctx)) }), A);
   R.get('/api/admin/grammar/categories', (ctx) => grammar.leafCategories(langOf(ctx)), A);
+  // pictures and audio for grammar notes; learners read them through the note they are in
+  R.post('/api/admin/grammar-media', (ctx) => grammar.saveMedia(langOf(ctx), ctx.body?.dataUrl), A);
+  R.get('/api/grammar-media/:id', (ctx) => {
+    const m = grammar.getMedia(id(ctx.params.id));
+    ctx.res.writeHead(200, { 'Content-Type': m.mime, 'Content-Length': m.bytes.length, 'Cache-Control': 'private, max-age=86400' });
+    ctx.res.end(Buffer.from(m.bytes));
+    return STREAM;
+  }, U);
+  R.get('/api/admin/grammar-templates', (ctx) => ({ items: grammar.listTemplates(langOf(ctx)) }), A);
+  R.post('/api/admin/grammar-templates', (ctx) => ({ id: grammar.saveTemplate(langOf(ctx), ctx.body).id }), A);
+  R.del('/api/admin/grammar-templates/:id', (ctx) => { grammar.deleteTemplate(langOf(ctx), id(ctx.params.id)); return { ok: true }; }, A);
   R.get('/api/admin/grammar/:id', (ctx) => grammar.get(id(ctx.params.id), { any: true }), A);
   R.post('/api/admin/grammar', (ctx) => ({ id: grammar.create({ ...ctx.body, lang: langOf(ctx) }, { status: ['draft', 'published'].includes(ctx.body.status) ? ctx.body.status : 'pending', source: 'admin' }) }), A);
   R.patch('/api/admin/grammar/:id', (ctx) => { grammar.update(id(ctx.params.id), ctx.body); return { ok: true }; }, A);
