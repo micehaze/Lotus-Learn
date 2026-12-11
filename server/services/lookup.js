@@ -7,7 +7,7 @@ import { normalizeText, romanKey } from '../../shared/tamil.js';
 import { LANGUAGES, langOfText, transliterateAny, validateNative, isLang } from '../../shared/indic.js';
 import { analyze, composeGloss, describe } from '../../shared/morphology.js';
 import { bad, notFound, parseJSON, j } from '../util.js';
-import { normKey, PARTS_OF_SPEECH, strip } from './vocabulary.js';
+import { normKey, PARTS_OF_SPEECH, strip, hasForeignScript } from './vocabulary.js';
 
 const CACHE_DAYS = 30;
 const POS_MAP = { noun: 'noun', verb: 'verb', adjective: 'adjective', adverb: 'adverb', pronoun: 'pronoun', postposition: 'postposition', preposition: 'postposition', conjunction: 'conjunction', interjection: 'interjection', particle: 'particle', phrase: 'idiom', proverb: 'idiom', idiom: 'idiom' };
@@ -193,6 +193,8 @@ export function createLookupService({ db, clock, meta, vocabulary, dictionary, a
       const a=analyze(raw,lang).find(a=>normalizeText(a.lemma)===normalizeText(selected.native));
       if(a)analysis={form:raw,lemma:selected.native,grammar:a.grammar,description:describe(a.grammar),gloss:composeGloss(a.grammar,selected.english),basis:'rule-based analysis checked against dictionary lemma'};
     }
+    // A dictionary shows only words written in its own script: lexicon and provider results in another script are dropped.
+    results = results.filter((r) => !hasForeignScript(r.native ?? r.tamil ?? '', lang));
     if (usage || results.some(r => r.english === '[English translation unavailable]')) status = 'partial';
     const out = { query: raw, lang: local.lang, dictionary: lang, direction, results, analysis, status, sourceError, usage };
     if (admin) out.diagnostics = { providers: providers.status(), ai: ai.configured, localMatches: local.results.length };
